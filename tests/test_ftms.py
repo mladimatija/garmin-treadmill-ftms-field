@@ -503,6 +503,21 @@ class TestSessions(unittest.TestCase):
         w.run(5)
         self.assertNotIn(("start",), w.commands(m))
 
+    def test_control_switched_on_during_the_activity(self):
+        cfg = L.FieldSettings(controlEnabled=False)
+        w, m = self.gym(workout=sim.interval_workout(True), cfg=cfg)
+        self.warm_up_and_start(w, m)
+        w.run(30)
+        self.assertNotIn("2ad9", m.notify)
+        self.assertEqual(w.commands(m), [])
+        cfg.controlEnabled = True
+        w.mgr.settingsChanged()                           # app.onSettingsChanged
+        w.run(20)
+        self.assertIn("2ad9", m.notify)
+        self.assertFalse(w.mgr.noIndications)
+        self.assertEqual(w.follower.modeText(), "AUTO")
+        self.assertAlmostEqual(m.speed, 12.0, places=1)
+
     def test_reconnect_keeps_a_console_change(self):
         w, m = self.gym(workout=sim.interval_workout(True))
         self.warm_up_and_start(w, m)
