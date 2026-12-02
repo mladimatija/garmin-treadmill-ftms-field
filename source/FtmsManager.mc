@@ -33,7 +33,6 @@ class FtmsManager extends Ble.BleDelegate {
 
     // what the machine can do (assumed until it tells us otherwise)
     var profileLevel = 0;        // 3 = everything, 2 = data + control, 1 = data only
-    var machineFeatures = 0;
     var targetFeatures = 0;
     var speedSupported = true;
     var inclineSupported = true;
@@ -886,13 +885,11 @@ class FtmsManager extends Ble.BleDelegate {
             if (cfg.mphMode) {
                 s = s * Ftms.MPH_TO_KMH;
             }
-            st.machineTargetSpeed = s;
             if (follower != null) {
                 follower.onMachineTarget(true, s);
             }
         } else if (op == Ftms.ST_TARGET_INCLINE && v.size() >= 3) {
             var p = Ftms.s16(v, 1) / 10.0;
-            st.machineTargetIncline = p;
             if (follower != null) {
                 follower.onMachineTarget(false, p);
             }
@@ -1005,7 +1002,6 @@ class FtmsManager extends Ble.BleDelegate {
             if (u.equals(featUuid)) {
                 var f = Ftms.parseFeature(value);
                 if (f != null) {
-                    machineFeatures = f[0];
                     targetFeatures = f[1];
                     // Only trust "not supported" if the machine reports any target bits at all.
                     if (targetFeatures != 0) {

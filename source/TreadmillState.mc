@@ -11,11 +11,6 @@ class TreadmillState {
     var incline = 0.0;            // %
     var hasMachineDistance = false;
     var hasMachineElevation = false;
-    var machineEnergy = -1;       // kcal, the machine's own estimate
-    var machineHr = 0;
-    var machineElapsed = -1;      // s
-    var machineTargetSpeed = -1.0;   // last "target speed changed" status
-    var machineTargetIncline = -100.0;
     var lastPacketMs = 0;
 
     // ---- machine status ----

@@ -135,15 +135,8 @@ class Ftms:
         if (flags & Ftms.F_INST_PACE) != 0: i += 1
         if (flags & Ftms.F_AVG_PACE) != 0: i += 1
         if (flags & Ftms.F_ENERGY) != 0:
-            if i + 5 > n: return got
-            kcal = Ftms.u16(b, i)
-            if kcal != 0xFFFF:
-                st.machineEnergy = kcal
             i += 5
-        if (flags & Ftms.F_HEART_RATE) != 0:
-            if i + 1 > n: return got
-            st.machineHr = b[i]
-            i += 1
+        if (flags & Ftms.F_HEART_RATE) != 0: i += 1
         if (flags & Ftms.F_MET) != 0: i += 1
         if (flags & Ftms.F_ELAPSED) != 0:
             if i + 2 > n: return got
@@ -485,11 +478,6 @@ class TreadmillState:
         self.incline = 0.0
         self.hasMachineDistance = False
         self.hasMachineElevation = False
-        self.machineEnergy = -1
-        self.machineHr = 0
-        self.machineElapsed = -1
-        self.machineTargetSpeed = -1.0
-        self.machineTargetIncline = -100.0
         self.lastPacketMs = 0
         self.stoppedByUser = False
         self.safetyKey = False
@@ -658,7 +646,6 @@ class FtmsManager:
         self.problem = ""
         self.follower = None
         self.profileLevel = 0
-        self.machineFeatures = 0
         self.targetFeatures = 0
         self.speedSupported = True
         self.inclineSupported = True
@@ -1212,12 +1199,10 @@ class FtmsManager:
             s = Ftms.u16(v, 1) / 100.0
             if self.cfg.mphMode:
                 s = s * Ftms.MPH_TO_KMH
-            self.st.machineTargetSpeed = s
             if self.follower is not None:
                 self.follower.onMachineTarget(True, s)
         elif op == Ftms.ST_TARGET_INCLINE and len(v) >= 3:
             p = Ftms.s16(v, 1) / 10.0
-            self.st.machineTargetIncline = p
             if self.follower is not None:
                 self.follower.onMachineTarget(False, p)
         elif op == Ftms.ST_CONTROL_LOST:
@@ -1295,7 +1280,7 @@ class FtmsManager:
             if u == self.featUuid:
                 f = Ftms.parseFeature(value)
                 if f is not None:
-                    self.machineFeatures, self.targetFeatures = f
+                    self.targetFeatures = f[1]
                     if self.targetFeatures != 0:
                         self.speedSupported = (self.targetFeatures & 0x01) != 0
                         self.inclineSupported = (self.targetFeatures & 0x02) != 0
