@@ -1,0 +1,63 @@
+name: Release notes
+
+# Writes each release's CHANGELOG.md section into its description on GitHub.
+#
+#   * A release published by hand (the Releases page, or `gh release create`) triggers it.
+#   * A release made by release.yml does not: GitHub starts no workflow for events caused by
+#     the workflow token. release.yml writes the same notes itself when it creates the release.
+#   * Run it by hand (Actions → Release notes → Run workflow) to fill in releases published
+#     before this existed, or to bring descriptions up to date after CHANGELOG.md was corrected.
+#
+# Safe to run again: scripts/release_notes.py replaces the block it wrote last time and keeps
+# the rest of a description (install hint, "What's Changed", anything added by hand).
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to update, e.g. v1.3.0. Leave empty for every release."
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-notes
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update release descriptions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # By hand: the branch the workflow is run from. For a published release: the default
+      # branch rather than the tag, which has the whole CHANGELOG.md and, for old tags, the script.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || '' }}
+          persist-credentials: false
+
+      - name: Write CHANGELOG.md sections into the release descriptions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+        run: |
+          if [[ -n "$TAG" ]]; then
+            tags="$TAG"
+          else
+            tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName')
+          fi
+          for tag in $tags; do
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/body.md"
+            if python3 scripts/release_notes.py "$tag" --into "$RUNNER_TEMP/body.md" > "$RUNNER_TEMP/notes.md"; then
+              gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
+              echo "Updated $tag"
+            else
+              echo "::warning::CHANGELOG.md has no section for $tag - its description was left as it is"
+            fi
+          done

@@ -405,15 +405,22 @@ Pushing a tag `vX.Y.Z` runs [`release.yml`](.github/workflows/release.yml). It r
 every watch in `manifest.xml` and publishes a GitHub release with all builds in one zip and its
 SHA-256. The tag must match the `version` in `manifest.xml`, and the field name (`AppName` in
 `resources/strings/strings.xml`) ends with the same version so a sideloaded build can be told apart
-on the watch (a test checks this):
+on the watch. [`CHANGELOG.md`](CHANGELOG.md) needs a section for the version: it becomes the
+release's description. Tests check all three:
 
 ```sh
-# bump version="X.Y.Z" in manifest.xml and AppName in resources/strings/strings.xml, commit, then
+# bump version="X.Y.Z" in manifest.xml and AppName in resources/strings/strings.xml, rename
+# "## [Unreleased]" in CHANGELOG.md to "## [X.Y.Z] - date" (and add its link at the end), commit, then
 git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
-The workflow needs these repository secrets:
+[`release-notes.yml`](.github/workflows/release-notes.yml) writes the `CHANGELOG.md` sections into
+releases that already exist: run it from the Actions tab for one tag or for all of them, e.g. after
+correcting the changelog. It also runs when a release is published by hand. It only replaces the
+part of a description it wrote before.
+
+The release workflow needs these repository secrets:
 
 | Secret | Value |
 |---|---|
