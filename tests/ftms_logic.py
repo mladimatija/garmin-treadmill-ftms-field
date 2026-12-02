@@ -662,7 +662,7 @@ class FieldSettings:
 # ---------------------------------------------------------------- FtmsManager.mc
 SCAN_STATE_OFF, SCAN_STATE_SCANNING = 0, 1
 STATUS_SUCCESS = 0
-CONNECTION_STATE_CONNECTED, CONNECTION_STATE_DISCONNECTED = 1, 2
+CONNECTION_STATE_DISCONNECTED, CONNECTION_STATE_CONNECTED, CONNECTION_STATE_REJECTED = 0, 1, 2
 CCCD = "2902"
 
 LINK_REGISTERING, LINK_SCANNING, LINK_CONNECTING, LINK_DISCOVERING, LINK_SETUP, LINK_READY, \
@@ -1310,6 +1310,10 @@ class FtmsManager:
                 self.onLinkUp()
         elif self.link in (LINK_DISCOVERING, LINK_SETUP, LINK_READY):
             self.onLinkDown()
+        elif self.link == LINK_CONNECTING and dev is not None and dev is self.device and state == 2:
+            if self.targetRank < 2:
+                self.exclude(self.target)
+            self.dropAndRescan("Rejected")
         elif self.link == LINK_CONNECTING and dev is not None and dev is self.device:
             now = get_timer()
             if now - self.linkSince < 10000:

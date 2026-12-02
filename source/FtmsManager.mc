@@ -994,6 +994,13 @@ class FtmsManager extends Ble.BleDelegate {
             }
         } else if (link == LINK_DISCOVERING || link == LINK_SETUP || link == LINK_READY) {
             onLinkDown();
+        } else if (link == LINK_CONNECTING && dev != null && dev == device && state == 2) {
+            // 2 = CONNECTION_STATE_REJECTED (API 5.1, a number here for older watches): the
+            // device wants a secure pairing the watch won't give it, so it will never connect.
+            if (targetRank < 2) {
+                exclude(target);
+            }
+            dropAndRescan("Rejected");
         } else if (link == LINK_CONNECTING && dev != null && dev == device) {
             // The attempt failed. The stack may still retry by itself, so don't give up at
             // once: let the connect timeout run out within 5 s instead of 15.
