@@ -42,8 +42,6 @@ class TestPackets(unittest.TestCase):
         got = Ftms.parseTreadmillData(p, self.st, False)
         self.assertEqual(got, 0)
         self.assertFalse(self.st.hasSpeed)
-        self.assertEqual(self.st.machineEnergy, 300)
-        self.assertEqual(self.st.machineHr, 140)
 
     def test_all_fields_offsets(self):
         # every field up to elapsed time, to check the byte offsets

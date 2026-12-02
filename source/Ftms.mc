@@ -122,18 +122,9 @@ module Ftms {
         if ((flags & F_INST_PACE) != 0) { i += 1; }
         if ((flags & F_AVG_PACE) != 0) { i += 1; }
         if ((flags & F_ENERGY) != 0) {
-            if (i + 5 > n) { return got; }
-            var kcal = u16(b, i);
-            if (kcal != 0xFFFF) {
-                st.machineEnergy = kcal;
-            }
             i += 5;
         }
-        if ((flags & F_HEART_RATE) != 0) {
-            if (i + 1 > n) { return got; }
-            st.machineHr = b[i];
-            i += 1;
-        }
+        if ((flags & F_HEART_RATE) != 0) { i += 1; }
         if ((flags & F_MET) != 0) { i += 1; }
         if ((flags & F_ELAPSED) != 0) {
             if (i + 2 > n) { return got; }
@@ -144,7 +135,7 @@ module Ftms {
     }
 
     // Fitness Machine Feature (0x2ACC): [machine features uint32, target setting features uint32]
-    // Returns [machineFeatures, targetFeatures] or null.
+    // Returns [machine features, target setting features] or null.
     function parseFeature(b) {
         if (b.size() < 8) {
             return null;
