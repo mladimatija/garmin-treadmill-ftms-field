@@ -437,6 +437,39 @@ class TestSessions(unittest.TestCase):
         self.assertEqual(w.follower.targetSpeed, 13.3)
         self.assertAlmostEqual(m.speed, 13.3, places=1)
 
+    def stop_just_before_a_step(self, m):
+        steps = [sim.step("Run", "Treadmill 13.0 km/h, 1% incline", 0, 60),
+                 sim.step("Recover", "Treadmill 9.0 km/h, 1% incline", 4, 120)]
+        w, m = self.gym(machine=m, workout=sim.Workout(steps))
+        self.warm_up_and_start(w, m)
+        w.run(52)
+        self.assertAlmostEqual(m.speed, 13.0, places=1)
+        n = len(w.commands(m))
+        m.console_stop()                        # the belt is still slowing down at the step change
+        w.run(30)
+        self.assertEqual(w.follower.targetSpeed, 9.0)
+        self.assertEqual(w.commands(m)[n:], [])
+        self.assertEqual(round(m.speed, 1), 0.0)
+        return w, m
+
+    def test_console_stop_is_not_undone_by_the_next_step(self):
+        w, m = self.stop_just_before_a_step(sim.FakeTreadmill())
+        m.console_start(1.0)                    # restarted from the console: back to the step
+        w.run(15)
+        self.assertAlmostEqual(m.speed, 9.0, places=1)
+
+    def test_console_stop_is_not_undone_by_a_refused_command(self):
+        # a speed command already on its way when Stop is pressed is refused: no FTMS start
+        m = sim.FakeTreadmill(refuse_speed=True)
+        w, m = self.gym(machine=m, workout=sim.interval_workout(True))
+        w.run(12)
+        m.console_start(3.0)
+        w.run(8)
+        w.st.stoppedByUser = True
+        w.mgr.onCpResult(Ftms.CP_SET_SPEED, Ftms.RES_FAILED)
+        w.run(5)
+        self.assertNotIn(("start",), w.commands(m))
+
     def test_reconnect_keeps_a_console_change(self):
         w, m = self.gym(workout=sim.interval_workout(True))
         self.warm_up_and_start(w, m)

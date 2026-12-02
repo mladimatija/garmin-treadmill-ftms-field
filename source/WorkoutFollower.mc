@@ -75,6 +75,9 @@ class WorkoutFollower {
             return;
         }
         remoteStartPending = false;
+        if (st.stoppedByUser) {
+            return;                        // Stop pressed on the console, belt still slowing down:
+        }                                  // send nothing (targets are applied when it restarts)
         if (pendingApply) {
             apply(now);
         }

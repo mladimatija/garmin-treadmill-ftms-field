@@ -820,9 +820,10 @@ class FtmsManager extends Ble.BleDelegate {
             controlRequested = false;
             resend(isSpeed);
             retrying = true;
-        } else if (result == Ftms.RES_FAILED && !resumeTried && st.beltRunning()) {
+        } else if (result == Ftms.RES_FAILED && !resumeTried && st.beltRunning() && !st.stoppedByUser) {
             // Some machines only accept targets after an FTMS "start". The belt is already
-            // moving, so Start/Resume does not change anything physically.
+            // moving, so Start/Resume does not change anything physically. Never after a console
+            // Stop: the belt still moves while it slows down, and a start would undo the stop.
             resumeTried = true;
             ensureControl();
             enqueueCpFirst([0x07]b);       // before any other queued command (e.g. the incline)

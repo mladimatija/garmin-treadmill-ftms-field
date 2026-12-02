@@ -273,7 +273,9 @@ The field is built to stay out of the way:
 - The belt is **never started from the watch** unless you turn that setting on, and even then only
   within 10 seconds of pressing Start/Resume on the watch, never later (e.g. after reconnecting).
 - Speed and incline are always clamped to your limits and to the machine's range.
-- Any change on the console is a manual override. The console's Stop button and the safety key always win.
+- Any change on the console is a manual override. The console's Stop button and the safety key
+  always win: once the console reports a stop, nothing is sent while the belt slows down, not even
+  when a new step begins.
 - While the watch is paused nothing is sent. Console changes made while paused are not overrides,
   and Resume brings the belt back to the current step.
 - If the belt stops (safety key, Stop) and you restart it from the console while the watch timer is
