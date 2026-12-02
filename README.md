@@ -328,7 +328,7 @@ the next person with the same machine.
 | `No BLE devices` | Restart the watch, and make sure its Bluetooth (phone connection) isn't switched off. |
 | Connects to the wrong treadmill | Raise the signal limit to −65 dBm so only the console you're standing at qualifies. *Only treadmills whose name contains* works only for consoles whose name the watch can see: Matrix consoles hide theirs, and with a name filter set the watch doesn't try unnamed devices at all. |
 | Stays on `No FTMS (n seen)` after several `Checking` tries | It tried the six strongest devices and none was a treadmill. Make sure the console's pairing screen is open and nothing else is connected to it, then stop and restart the activity to search again. |
-| `BLE busy` | Too many Bluetooth sensors or apps on the watch; remove another Connect IQ Bluetooth field from the screen. |
+| `BLE busy` | The watch has no free Bluetooth connection or profile slot for the field; other Connect IQ fields share them. Remove another Connect IQ Bluetooth field from the activity's data screens. |
 | Speed is off by a factor of 1.6 | Turn on *Treadmill works in mph*. |
 | Distance or climb differs a little from the console | A console whose distance or elevation counter doesn't move (or moves in big steps) is ignored after 30 m / 2 m of climb; the field then works them out from the belt speed and incline. |
 | `No data` with `Notify failed` below | The treadmill turned down the request for its live data three times. Stop and restart the activity; if it keeps happening, restart the console's Bluetooth. |

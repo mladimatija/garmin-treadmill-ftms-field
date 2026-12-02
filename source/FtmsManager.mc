@@ -197,6 +197,7 @@ class FtmsManager extends Ble.BleDelegate {
                 }
             }
             if (real == 0) {
+                if (problem.equals("BLE busy")) { return problem; }   // pairing just failed for that
                 if (Sys.getTimer() - searchSince < 10000) { return "Searching..."; }
                 var n = recentSeen().size();
                 return (n == 0) ? "No BLE devices" : "No FTMS (" + n + " seen)";
@@ -514,7 +515,7 @@ class FtmsManager extends Ble.BleDelegate {
             device = null;
         }
         if (device == null) {
-            problem = "Pair failed";
+            problem = noFreeConnection() ? "BLE busy" : "Pair failed";
             if (bestRank == 0) {
                 exclude(best);             // a blind probe: move on to the next device
             }
@@ -533,6 +534,15 @@ class FtmsManager extends Ble.BleDelegate {
         setLink(LINK_CONNECTING);
         if (device.isConnected()) {        // onConnectedStateChanged is not always called
             onLinkUp();
+        }
+    }
+
+    // Other Connect IQ fields and apps share the watch's few Bluetooth connections.
+    hidden function noFreeConnection() {
+        try {
+            return (Ble has :getAvailableConnectionCount) && Ble.getAvailableConnectionCount() == 0;
+        } catch (e) {
+            return false;
         }
     }
 

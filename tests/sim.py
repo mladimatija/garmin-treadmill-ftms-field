@@ -355,6 +355,10 @@ class FakeBle:
         self.paired = []
         self.outstanding = False
         self.profile_limit = profile_limit   # max characteristics this "watch" accepts
+        self.connections = 3                 # free Bluetooth connections on this "watch"
+
+    def getAvailableConnectionCount(self):
+        return self.connections
 
     def registerProfile(self, svc, chars):
         ok = len(chars) <= self.profile_limit
@@ -370,6 +374,8 @@ class FakeBle:
             self.delegate.onScanResults([ScanResult(m) for m in self.machines])
 
     def pairDevice(self, result):
+        if self.connections == 0:
+            raise BleException("no connection available")
         dev = FakeDevice(self, result.machine)
         self.paired.append(dev)
         result.machine.pair_attempts += 1
