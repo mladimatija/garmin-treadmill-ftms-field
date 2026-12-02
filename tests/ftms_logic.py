@@ -675,6 +675,7 @@ class FtmsManager:
         self.cpWaiting = -1
         self.cpSince = 0
         self.noIndications = False
+        self.cpSubscribed = False
         self.cpTimeouts = 0
         self.setupProblem = ""
         self.controlRequested = False
@@ -742,6 +743,12 @@ class FtmsManager:
         self.enqueueCp(bytes([0x08, 0x02]), True)
         self.pump()
         return True
+
+    def settingsChanged(self):
+        if self.cfg.controlEnabled and not self.cpSubscribed and self.profileLevel >= 2 \
+                and self.link in (LINK_SETUP, LINK_READY):
+            self.subscribeCp()
+            self.pump()
 
     def statusText(self):
         if self.link == LINK_REGISTERING: return "Starting BLE"
@@ -1001,6 +1008,7 @@ class FtmsManager:
         self.noIndications = False
         self.cpTimeouts = 0
         self.setupProblem = ""
+        self.cpSubscribed = False
         if self.profileLevel == 3:
             self.queue.append([OP_READ, self.featUuid, None, 0])
             self.queue.append([OP_READ, self.speedRangeUuid, None, 0])
@@ -1009,7 +1017,13 @@ class FtmsManager:
         if self.profileLevel >= 2:
             self.queue.append([OP_CCCD, self.statusUuid, bytes([0x01, 0x00]), 0])
             if self.cfg.controlEnabled:
-                self.queue.append([OP_CCCD, self.cpUuid, bytes([0x02, 0x00]), 0])
+                self.subscribeCp()
+
+    def subscribeCp(self):
+        self.cpSubscribed = True
+        self.noIndications = False
+        self.cpTimeouts = 0
+        self.queue.append([OP_CCCD, self.cpUuid, bytes([0x02, 0x00]), 0])
 
     # GATT queue
     def getChar(self, uuid):

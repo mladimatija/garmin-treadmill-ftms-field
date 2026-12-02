@@ -40,6 +40,9 @@ class FtmsTreadmillApp extends Application.AppBase {
         if (cfg != null) {
             cfg.load();
         }
+        if (mgr != null) {
+            mgr.settingsChanged();
+        }
         Ui.requestUpdate();
     }
 }

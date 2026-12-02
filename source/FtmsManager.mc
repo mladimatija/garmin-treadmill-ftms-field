@@ -75,6 +75,7 @@ class FtmsManager extends Ble.BleDelegate {
     hidden var cpWaiting = -1;   // op code waiting for its Control Point response
     hidden var cpSince = 0;
     hidden var noIndications = false;
+    hidden var cpSubscribed = false;   // Control Point indications were asked for on this link
     hidden var cpTimeouts = 0;   // Control Point responses missed in a row
     hidden var setupProblem = "";  // kept as the problem once the link is ready
     hidden var controlRequested = false;
@@ -174,6 +175,16 @@ class FtmsManager extends Ble.BleDelegate {
         enqueueCp([0x08, 0x02]b, true);
         pump();
         return true;
+    }
+
+    // A setting was changed during the activity. Control switched on while connected: the
+    // Control Point indications were not set up when the link was made, do it now.
+    function settingsChanged() {
+        if (cfg.controlEnabled && !cpSubscribed && profileLevel >= 2
+                && (link == LINK_SETUP || link == LINK_READY)) {
+            subscribeCp();
+            pump();
+        }
     }
 
     function statusText() {
@@ -617,6 +628,7 @@ class FtmsManager extends Ble.BleDelegate {
         noIndications = false;
         cpTimeouts = 0;
         setupProblem = "";
+        cpSubscribed = false;
         if (profileLevel == 3) {
             queue.add([OP_READ, featUuid, null, 0]);
             queue.add([OP_READ, speedRangeUuid, null, 0]);
@@ -626,9 +638,16 @@ class FtmsManager extends Ble.BleDelegate {
         if (profileLevel >= 2) {
             queue.add([OP_CCCD, statusUuid, [0x01, 0x00]b, 0]);    // notify
             if (cfg.controlEnabled) {
-                queue.add([OP_CCCD, cpUuid, [0x02, 0x00]b, 0]);    // indicate
+                subscribeCp();
             }
         }
+    }
+
+    hidden function subscribeCp() {
+        cpSubscribed = true;
+        noIndications = false;
+        cpTimeouts = 0;
+        queue.add([OP_CCCD, cpUuid, [0x02, 0x00]b, 0]);            // indicate
     }
 
     // ------------------------------------------------------------------ GATT queue
