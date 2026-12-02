@@ -43,6 +43,10 @@ class TreadmillState {
 
     hidden var distBase = -1;
     hidden var elevBase = -1.0;
+    hidden var elapsedLast = -1;      // the machine's elapsed time (s)
+    hidden var elapsedSame = 0;       // packets in a row in which it did not change
+    hidden var elapsedChangeMs = 0;
+    hidden var elapsedLive = false;   // it has been seen counting, so standing still means paused
 
     function initialize() {
     }
@@ -52,7 +56,28 @@ class TreadmillState {
     }
 
     function beltRunning() {
-        return isFresh() && hasSpeed && speedKmh > 0.3 && !safetyKey;
+        return isFresh() && hasSpeed && speedKmh > 0.3 && !safetyKey && !elapsedStalled();
+    }
+
+    // Some consoles keep sending the last speed after the belt has stopped. Their elapsed
+    // time gives it away: it was counting and now stands still.
+    hidden function elapsedStalled() {
+        return elapsedLive && elapsedSame >= 3 && Sys.getTimer() - elapsedChangeMs > 3000;
+    }
+
+    function onMachineElapsed(v) {
+        if (elapsedLast >= 0 && v != elapsedLast) {
+            if (elapsedStalled()) {        // counting again = the belt was restarted
+                stoppedByUser = false;
+                safetyKey = false;
+            }
+            elapsedLive = true;
+            elapsedSame = 0;
+            elapsedChangeMs = Sys.getTimer();
+        } else if (elapsedSame < 3) {
+            elapsedSame += 1;
+        }
+        elapsedLast = v;
     }
 
     function setSpeed(v) {

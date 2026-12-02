@@ -137,7 +137,7 @@ module Ftms {
         if ((flags & F_MET) != 0) { i += 1; }
         if ((flags & F_ELAPSED) != 0) {
             if (i + 2 > n) { return got; }
-            st.machineElapsed = u16(b, i);
+            st.onMachineElapsed(u16(b, i));
             i += 2;
         }
         return got;

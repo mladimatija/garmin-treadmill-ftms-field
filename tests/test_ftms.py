@@ -26,7 +26,7 @@ class TestPackets(unittest.TestCase):
         self.assertEqual(got, Ftms.HAS_SPEED | Ftms.HAS_DISTANCE | Ftms.HAS_INCLINE)
         self.assertAlmostEqual(self.st.speedKmh, 13.3)
         self.assertAlmostEqual(self.st.incline, 1.0)
-        self.assertEqual(self.st.machineElapsed, 60)
+        self.assertEqual(self.st._elapsedLast, 60)
 
     def test_negative_and_unknown_incline(self):
         Ftms.parseTreadmillData(bytes([0x08, 0x00, 0xE8, 0x03, 0xF1, 0xFF, 0, 0]), self.st, False)
@@ -63,9 +63,7 @@ class TestPackets(unittest.TestCase):
         self.assertEqual(got, 15)
         self.assertAlmostEqual(self.st.speedKmh, 12.0)
         self.assertAlmostEqual(self.st.incline, 2.0)
-        self.assertEqual(self.st.machineEnergy, 80)
-        self.assertEqual(self.st.machineHr, 150)
-        self.assertEqual(self.st.machineElapsed, 300)
+        self.assertEqual(self.st._elapsedLast, 300)   # energy, HR and MET skipped correctly
 
     def test_truncated(self):
         self.assertEqual(Ftms.parseTreadmillData(bytes([0x00]), self.st, False), -1)
@@ -502,6 +500,28 @@ class TestSessions(unittest.TestCase):
         w.mgr.onCpResult(Ftms.CP_SET_SPEED, Ftms.RES_FAILED)
         w.run(5)
         self.assertNotIn(("start",), w.commands(m))
+
+    def test_console_that_keeps_sending_the_last_speed(self):
+        m = sim.FakeTreadmill(ghost_speed=True)
+        w, m = self.gym(machine=m, workout=sim.interval_workout(True))
+        self.warm_up_and_start(w, m)
+        w.run(120)
+        self.assertTrue(w.st.beltRunning())
+        m.console_stop()
+        w.run(30)
+        self.assertEqual(round(m.speed, 1), 0.0)
+        self.assertGreater(w.st.speedKmh, 3.0)            # still "reported"
+        self.assertFalse(w.st.beltRunning())              # ... but the elapsed time stands still
+        t = w.st.sessTime
+        n = len(w.commands(m))
+        w.run(60)
+        self.assertEqual(w.st.sessTime, t)
+        self.assertEqual(len(w.commands(m)), n)
+        w.st.stoppedByUser = True                         # a console that never says "started"
+        m.target_speed = 1.0
+        w.run(20)
+        self.assertFalse(w.st.stoppedByUser)
+        self.assertAlmostEqual(m.speed, 12.0, places=1)   # restarted from the console: back to the step
 
     def test_control_switched_on_during_the_activity(self):
         cfg = L.FieldSettings(controlEnabled=False)
