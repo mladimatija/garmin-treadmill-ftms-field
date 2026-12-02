@@ -1,5 +1,5 @@
 <strings>
-    <string id="AppName">FTMS Treadmill 1.2.2</string>
+    <string id="AppName">FTMS Treadmill 1.3.0</string>
 
     <!-- settings -->
     <string id="NameFilterTitle">Only treadmills whose name contains (empty = closest)</string>

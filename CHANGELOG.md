@@ -4,6 +4,8 @@ All notable changes are documented here. The format loosely follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-02
+
 ### Added
 
 - **Speed, pace and distance in the watch's units.** The screen shows mph, /mi and mi when the watch is set to statute units. The limits in the settings and the recorded developer fields stay metric.
@@ -62,7 +64,8 @@ All notable changes are documented here. The format loosely follows [Keep a Chan
 
 - First release: shows a Bluetooth FTMS treadmill's speed, incline and distance, records them in the activity as developer fields, and sets speed and incline from the steps of a Garmin workout.
 
-[Unreleased]: https://github.com/mladimatija/garmin-treadmill-ftms-field/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/mladimatija/garmin-treadmill-ftms-field/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/mladimatija/garmin-treadmill-ftms-field/releases/tag/v1.3.0
 [1.2.2]: https://github.com/mladimatija/garmin-treadmill-ftms-field/releases/tag/v1.2.2
 [1.2.1]: https://github.com/mladimatija/garmin-treadmill-ftms-field/releases/tag/v1.2.1
 [1.2.0]: https://github.com/mladimatija/garmin-treadmill-ftms-field/releases/tag/v1.2.0
