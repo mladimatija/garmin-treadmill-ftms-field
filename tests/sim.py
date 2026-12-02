@@ -426,13 +426,19 @@ class Watch:
         self.follower.onTimerResume()
 
     def lap(self):
-        """lap key: in a workout it ends the step (onTimerLap + onWorkoutStepComplete)"""
+        """lap key: in a workout it ends the step (only onWorkoutStepComplete), else a plain lap"""
         w = self.workout
-        self.st.lapReset()
         if w.steps is not None and w.index < len(w.steps):
             w.index += 1
             w.elapsed_in_step = 0.0
-            self.follower.onStepComplete()
+            self.step_complete()
+        else:
+            self.st.lapReset()                     # view.onTimerLap
+
+    def step_complete(self):
+        """view.onWorkoutStepComplete: the watch does not call onTimerLap for a step change"""
+        self.st.lapReset()
+        self.follower.onStepComplete()
 
     def auto_lap(self):
         """Auto Lap (every km): only onTimerLap, the workout step does not change"""
@@ -467,8 +473,7 @@ class Watch:
             if w.elapsed_in_step >= w.steps[w.index][0]:
                 w.index += 1
                 w.elapsed_in_step = 0.0
-                self.st.lapReset()                 # view.onTimerLap
-                self.follower.onStepComplete()     # view.onWorkoutStepComplete
+                self.step_complete()
                 self.step_changes.append(now)
         self.mgr.tick()
         self.st.tick(self.timer_on, dt)

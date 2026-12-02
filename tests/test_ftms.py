@@ -437,6 +437,15 @@ class TestSessions(unittest.TestCase):
         self.assertEqual(w.follower.targetSpeed, 13.3)
         self.assertAlmostEqual(m.speed, 13.3, places=1)
 
+    def test_workout_step_starts_a_new_lap(self):
+        w, m = self.gym(workout=sim.interval_workout(True))
+        self.warm_up_and_start(w, m)
+        w.run(15 * 60 - 5)                      # end of the warm-up
+        self.assertGreater(w.st.lapDist, 2500)
+        w.run(65)                               # 1 min into run 1
+        self.assertLess(w.st.lapDist, 300)
+        self.assertGreater(w.st.sessDist, 2800)
+
     def stop_just_before_a_step(self, m):
         steps = [sim.step("Run", "Treadmill 13.0 km/h, 1% incline", 0, 60),
                  sim.step("Recover", "Treadmill 9.0 km/h, 1% incline", 4, 120)]
