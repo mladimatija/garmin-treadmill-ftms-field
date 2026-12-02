@@ -7,7 +7,7 @@ using Toybox.System as Sys;
 // shows everything:
 //
 //      AUTO MATRIX-12         <- status (green AUTO / orange MANUAL / red SAFETY KEY)
-//          13.3               <- belt speed (or pace, see settings)
+//          13.3               <- belt speed (or pace, see settings), in the watch's units
 //      km/h  4:31 /km
 //      1.0%      2.35 km      <- incline, treadmill distance this activity
 //      Tgt 13.3 1.0% notes    <- what the current step asks for, and where it came from
@@ -19,6 +19,7 @@ class TreadmillView extends Ui.DataField {
     hidden var follower;
     hidden var rec = null;
     hidden var lastMs = 0;
+    hidden var speedScale = 1.0;       // km/h -> the watch's speed unit (mph when set to statute)
 
     function initialize(manager, state, settings) {
         DataField.initialize();
@@ -84,7 +85,10 @@ class TreadmillView extends Ui.DataField {
         st.sessionReset();
     }
 
+    // A workout step ends with a lap in the activity file, but the watch reports it only here,
+    // not through onTimerLap: start a new lap for the lap fields too.
     function onWorkoutStepComplete() {
+        st.lapReset();
         follower.onStepComplete();
     }
 
@@ -101,17 +105,27 @@ class TreadmillView extends Ui.DataField {
         var cx = w / 2;
         var fresh = st.isFresh() && st.hasSpeed;
 
+        // the watch's own unit settings (System > Format > Units)
+        var ds = Sys.getDeviceSettings();
+        var miles = (ds.paceUnits == Sys.UNIT_STATUTE);
+        speedScale = miles ? 1.0 / Ftms.MPH_TO_KMH : 1.0;
+        var speedUnit = miles ? "mph" : "km/h";
+        var paceUnit = miles ? "/mi" : "/km";
+        var speed = st.speedKmh * speedScale;
+
         var main;
         var sub;
         if (cfg.mainValue == 1) {
-            main = fresh ? Fmt.pace(st.speedKmh) : "--:--";
-            sub = fresh ? "/km  " + Fmt.one(st.speedKmh) + " km/h" : "/km";
+            main = fresh ? Fmt.pace(speed) : "--:--";
+            sub = fresh ? paceUnit + "  " + Fmt.one(speed) + " " + speedUnit : paceUnit;
         } else {
-            main = fresh ? Fmt.one(st.speedKmh) : "--.-";
-            sub = fresh ? "km/h  " + Fmt.pace(st.speedKmh) + " /km" : "km/h";
+            main = fresh ? Fmt.one(speed) : "--.-";
+            sub = fresh ? speedUnit + "  " + Fmt.pace(speed) + " " + paceUnit : speedUnit;
         }
         var incl = (st.isFresh() && st.hasIncline) ? Fmt.one(st.incline) + "%" : "--%";
-        var dist = (st.sessDist / 1000.0).format("%.2f") + " km";
+        var dist = (ds.distanceUnits == Sys.UNIT_STATUTE)
+            ? (st.sessDist / 1609.344).format("%.2f") + " mi"
+            : (st.sessDist / 1000.0).format("%.2f") + " km";
         var status = statusLine();
         var statusColor = statusColorFor(bg, fg);
 
@@ -224,7 +238,7 @@ class TreadmillView extends Ui.DataField {
         if (follower.targetSpeed != null || follower.targetIncline != null) {
             var s = "Tgt";
             if (follower.targetSpeed != null) {
-                s += " " + Fmt.one(follower.targetSpeed);
+                s += " " + Fmt.one(follower.targetSpeed * speedScale);
             }
             if (follower.targetIncline != null) {
                 s += " " + Fmt.one(follower.targetIncline) + "%";

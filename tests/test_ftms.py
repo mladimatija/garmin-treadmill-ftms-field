@@ -26,7 +26,7 @@ class TestPackets(unittest.TestCase):
         self.assertEqual(got, Ftms.HAS_SPEED | Ftms.HAS_DISTANCE | Ftms.HAS_INCLINE)
         self.assertAlmostEqual(self.st.speedKmh, 13.3)
         self.assertAlmostEqual(self.st.incline, 1.0)
-        self.assertEqual(self.st.machineElapsed, 60)
+        self.assertEqual(self.st._elapsedLast, 60)
 
     def test_negative_and_unknown_incline(self):
         Ftms.parseTreadmillData(bytes([0x08, 0x00, 0xE8, 0x03, 0xF1, 0xFF, 0, 0]), self.st, False)
@@ -42,8 +42,6 @@ class TestPackets(unittest.TestCase):
         got = Ftms.parseTreadmillData(p, self.st, False)
         self.assertEqual(got, 0)
         self.assertFalse(self.st.hasSpeed)
-        self.assertEqual(self.st.machineEnergy, 300)
-        self.assertEqual(self.st.machineHr, 140)
 
     def test_all_fields_offsets(self):
         # every field up to elapsed time, to check the byte offsets
@@ -63,9 +61,7 @@ class TestPackets(unittest.TestCase):
         self.assertEqual(got, 15)
         self.assertAlmostEqual(self.st.speedKmh, 12.0)
         self.assertAlmostEqual(self.st.incline, 2.0)
-        self.assertEqual(self.st.machineEnergy, 80)
-        self.assertEqual(self.st.machineHr, 150)
-        self.assertEqual(self.st.machineElapsed, 300)
+        self.assertEqual(self.st._elapsedLast, 300)   # energy, HR and MET skipped correctly
 
     def test_truncated(self):
         self.assertEqual(Ftms.parseTreadmillData(bytes([0x00]), self.st, False), -1)
@@ -178,6 +174,30 @@ class TestTargets(unittest.TestCase):
         self.assertEqual(Fmt.pace(12.0), "5:00")
         self.assertEqual(Fmt.pace(10.0), "6:00")
         self.assertEqual(Fmt.pace(0.0), "--:--")
+
+    def test_incline_must_say_so_or_stand_alone(self):
+        inc = Targets.inclineFromText
+        self.assertAlmostEqual(inc("Easy, 80% effort, 5% incline"), 5.0)   # scans past the 80 %
+        self.assertAlmostEqual(inc("10% faster, incline 2%"), 2.0)         # the named one wins
+        self.assertAlmostEqual(inc("80% then incline 4-6%"), 5.0)
+        self.assertAlmostEqual(inc("grade: 3 %"), 3.0)
+        self.assertAlmostEqual(inc("5%incline"), 5.0)
+        self.assertAlmostEqual(inc("12 km/h, 1%. Easy"), 1.0)              # bare, nothing after it
+        self.assertAlmostEqual(inc("incline 2%-12 km/h"), 2.0)
+        self.assertIsNone(inc("Z2 keep HR under 35% HRR"))                 # a word follows
+        self.assertIsNone(inc("run at 70% of max"))
+        self.assertIsNone(inc("1% easier"))
+        self.assertIsNone(inc("HR under 35%"))                             # bare and above 15
+        self.assertAlmostEqual(inc("20% incline"), 20.0)                   # named: up to 40
+
+    def test_speed_dash_is_punctuation_unless_a_real_range(self):
+        sp = Targets.speedFromText
+        self.assertAlmostEqual(sp("Rep 2-12 km/h"), 12.0)
+        self.assertAlmostEqual(sp("4x400-16 km/h"), 16.0)
+        self.assertAlmostEqual(sp("incline 2%-12 km/h"), 12.0)
+        self.assertAlmostEqual(sp("warm up -10 km/h"), 10.0)
+        self.assertAlmostEqual(sp("8-10 km/h"), 9.0)
+        self.assertAlmostEqual(sp("6-12 km/h"), 9.0)
 
 
 class TestSessions(unittest.TestCase):
@@ -436,6 +456,141 @@ class TestSessions(unittest.TestCase):
         w.run(15)
         self.assertEqual(w.follower.targetSpeed, 13.3)
         self.assertAlmostEqual(m.speed, 13.3, places=1)
+
+    def test_workout_step_starts_a_new_lap(self):
+        w, m = self.gym(workout=sim.interval_workout(True))
+        self.warm_up_and_start(w, m)
+        w.run(15 * 60 - 5)                      # end of the warm-up
+        self.assertGreater(w.st.lapDist, 2500)
+        w.run(65)                               # 1 min into run 1
+        self.assertLess(w.st.lapDist, 300)
+        self.assertGreater(w.st.sessDist, 2800)
+
+    def stop_just_before_a_step(self, m):
+        steps = [sim.step("Run", "Treadmill 13.0 km/h, 1% incline", 0, 60),
+                 sim.step("Recover", "Treadmill 9.0 km/h, 1% incline", 4, 120)]
+        w, m = self.gym(machine=m, workout=sim.Workout(steps))
+        self.warm_up_and_start(w, m)
+        w.run(52)
+        self.assertAlmostEqual(m.speed, 13.0, places=1)
+        n = len(w.commands(m))
+        m.console_stop()                        # the belt is still slowing down at the step change
+        w.run(30)
+        self.assertEqual(w.follower.targetSpeed, 9.0)
+        self.assertEqual(w.commands(m)[n:], [])
+        self.assertEqual(round(m.speed, 1), 0.0)
+        return w, m
+
+    def test_console_stop_is_not_undone_by_the_next_step(self):
+        w, m = self.stop_just_before_a_step(sim.FakeTreadmill())
+        m.console_start(1.0)                    # restarted from the console: back to the step
+        w.run(15)
+        self.assertAlmostEqual(m.speed, 9.0, places=1)
+
+    def test_console_stop_is_not_undone_by_a_refused_command(self):
+        # a speed command already on its way when Stop is pressed is refused: no FTMS start
+        m = sim.FakeTreadmill(refuse_speed=True)
+        w, m = self.gym(machine=m, workout=sim.interval_workout(True))
+        w.run(12)
+        m.console_start(3.0)
+        w.run(8)
+        w.st.stoppedByUser = True
+        w.mgr.onCpResult(Ftms.CP_SET_SPEED, Ftms.RES_FAILED)
+        w.run(5)
+        self.assertNotIn(("start",), w.commands(m))
+
+    def test_distance_counter_that_never_moves(self):
+        m = sim.FakeTreadmill(stuck_distance=True)
+        w, m = self.gym(machine=m, workout=sim.interval_workout(True))
+        self.warm_up_and_start(w, m)
+        d0 = m.distance
+        w.run(300)
+        self.assertTrue(w.st.hasMachineDistance)
+        self.assertAlmostEqual(w.st.sessDist, m.distance - d0, delta=8)   # from the speed instead
+        self.assertAlmostEqual(w.st.sessAvgSpeed(), 12.0, delta=0.3)
+
+    def test_elevation_counter(self):
+        for kind in ("works", "stuck"):
+            m = sim.FakeTreadmill(elevation=kind)
+            w, m = self.gym(machine=m, workout=sim.interval_workout(True))
+            self.warm_up_and_start(w, m)
+            e0 = m.elev
+            w.run(600)
+            self.assertGreater(m.elev - e0, 15)
+            self.assertAlmostEqual(w.st.sessAscent, m.elev - e0, delta=1.0, msg=kind)
+
+    def test_distance_run_while_the_link_was_lost_counts(self):
+        st = L.TreadmillState()
+        st.timerOn = True
+        CLOCK.ms = 100000
+        st.onMachineDistance(500)
+        CLOCK.ms += 1000
+        st.onMachineDistance(503)
+        CLOCK.ms += 400000                       # link lost for 400 s at 12 km/h
+        st.onMachineDistance(1836)
+        self.assertAlmostEqual(st.sessDist, 1336.0)
+        self.assertAlmostEqual(st.sessTime, 395.0)
+        CLOCK.ms += 1000
+        st.onMachineDistance(9000)               # a jump no belt can make: glitch
+        self.assertAlmostEqual(st.sessDist, 1336.0)
+        CLOCK.ms += 1000
+        st.onMachineDistance(9003)
+        self.assertAlmostEqual(st.sessDist, 1339.0)
+
+    def test_console_that_keeps_sending_the_last_speed(self):
+        m = sim.FakeTreadmill(ghost_speed=True)
+        w, m = self.gym(machine=m, workout=sim.interval_workout(True))
+        self.warm_up_and_start(w, m)
+        w.run(120)
+        self.assertTrue(w.st.beltRunning())
+        m.console_stop()
+        w.run(30)
+        self.assertEqual(round(m.speed, 1), 0.0)
+        self.assertGreater(w.st.speedKmh, 3.0)            # still "reported"
+        self.assertFalse(w.st.beltRunning())              # ... but the elapsed time stands still
+        t = w.st.sessTime
+        n = len(w.commands(m))
+        w.run(60)
+        self.assertEqual(w.st.sessTime, t)
+        self.assertEqual(len(w.commands(m)), n)
+        w.st.stoppedByUser = True                         # a console that never says "started"
+        m.target_speed = 1.0
+        w.run(20)
+        self.assertFalse(w.st.stoppedByUser)
+        self.assertAlmostEqual(m.speed, 12.0, places=1)   # restarted from the console: back to the step
+
+    def test_control_switched_on_during_the_activity(self):
+        cfg = L.FieldSettings(controlEnabled=False)
+        w, m = self.gym(workout=sim.interval_workout(True), cfg=cfg)
+        self.warm_up_and_start(w, m)
+        w.run(30)
+        self.assertNotIn("2ad9", m.notify)
+        self.assertEqual(w.commands(m), [])
+        cfg.controlEnabled = True
+        w.mgr.settingsChanged()                           # app.onSettingsChanged
+        w.run(20)
+        self.assertIn("2ad9", m.notify)
+        self.assertFalse(w.mgr.noIndications)
+        self.assertEqual(w.follower.modeText(), "AUTO")
+        self.assertAlmostEqual(m.speed, 12.0, places=1)
+
+    def test_no_free_bluetooth_connection(self):
+        w, m = self.gym()
+        w.ble.connections = 0
+        w.run(20)
+        self.assertEqual(w.mgr.statusText(), "BLE busy")
+        w.ble.connections = 1
+        w.run(15)
+        self.assertTrue(w.mgr.isReady())
+
+    def test_device_that_rejects_the_pairing_is_skipped_at_once(self):
+        other = sim.FakeTreadmill(name="lock", rssi=-45, advert="none", ftms=False, name_visible=False, secure=True)
+        console = sim.FakeTreadmill(name="CTM123", rssi=-60, advert="none", name_visible=False)
+        w = sim.Watch([other, console])
+        w.run(25)
+        self.assertEqual(other.pair_attempts, 1)
+        self.assertTrue(w.mgr.isReady(), w.mgr.statusText())
+        self.assertTrue(console.connected)
 
     def test_reconnect_keeps_a_console_change(self):
         w, m = self.gym(workout=sim.interval_workout(True))

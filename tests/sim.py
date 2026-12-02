@@ -41,7 +41,8 @@ class FakeTreadmill:
                  control_allowed=True, accel=1.5, incline_rate=0.6, incline_step=0.0,
                  refuse_speed=False, discovery_delay=0, safety_instant=True,
                  advert="uuids", ftms=True, name_visible=True, connectable=True, rejects=False,
-                 cccd_failures=0, lost_responses=0, service_delay=0, refuse_speed_above=None):
+                 cccd_failures=0, lost_responses=0, service_delay=0, refuse_speed_above=None,
+                 stuck_distance=False, ghost_speed=False, elevation=None, secure=False):
         self.name = name
         self.rssi = rssi
         self.target_bits = target_bits
@@ -69,6 +70,12 @@ class FakeTreadmill:
         self.lost_responses = lost_responses  # this many Control Point responses never arrive
         self.service_delay = service_delay  # ms after connecting before even the service appears
         self.refuse_speed_above = refuse_speed_above  # "operation failed" for faster speeds
+        self.stuck_distance = stuck_distance  # sends a distance field that never counts
+        self.ghost_speed = ghost_speed      # keeps sending the last speed after the belt stopped;
+        self.last_speed = 0.0               # its elapsed time counts only while the belt moves
+        self.run_time = 0.0
+        self.elevation = elevation          # "works" / "stuck": sends the elevation gain field
+        self.secure = secure                # True: wants a bonded link, the watch gets "rejected"
         self.pair_attempts = 0
         self.chars = chars or ["2acc", "2acd", "2ad4", "2ad5", "2ad9", "2ada"]
         self.connected = False
@@ -196,12 +203,15 @@ class FakeTreadmill:
         di = self.target_incline - self.incline
         self.incline += max(-self.incline_rate * dt, min(self.incline_rate * dt, di))
         self.distance += self.speed / 3.6 * dt
+        if self.target_speed > 0.0:
+            self.last_speed = self.speed
+            self.run_time += dt
         if self.incline > 0:
             self.elev += self.speed / 3.6 * dt * self.incline / 100.0
 
     def packet(self):
-        sp = int(round(self.speed * 100))
-        dist = int(self.distance)
+        sp = int(round((self.last_speed if self.ghost_speed else self.speed) * 100))
+        dist = 0 if self.stuck_distance else int(self.distance)
         shown = self.incline
         if self.incline_step > 0:
             shown = round(self.incline / self.incline_step) * self.incline_step
@@ -214,12 +224,16 @@ class FakeTreadmill:
                 b += bytes([dist & 0xFF, (dist >> 8) & 0xFF, dist >> 16])
             b += bytes([inc & 0xFF, inc >> 8, 0, 0])
             return [a, b]
-        flags = 0x0008 | 0x0400 | (0x0004 if self.has_distance else 0)
+        flags = 0x0008 | 0x0400 | (0x0004 if self.has_distance else 0) | (0x0010 if self.elevation else 0)
         p = bytes([flags & 0xFF, flags >> 8, sp & 0xFF, sp >> 8])
         if self.has_distance:
             p += bytes([dist & 0xFF, (dist >> 8) & 0xFF, dist >> 16])
         p += bytes([inc & 0xFF, inc >> 8, 0, 0])
-        p += bytes([0x10, 0x00])   # elapsed time
+        if self.elevation:
+            up = int(self.elev * 10) if self.elevation == "works" else 0
+            p += bytes([up & 0xFF, up >> 8, 0, 0])
+        secs = int(self.run_time) if self.ghost_speed else 0x10
+        p += bytes([secs & 0xFF, secs >> 8])   # elapsed time
         return [p]
 
 
@@ -341,6 +355,10 @@ class FakeBle:
         self.paired = []
         self.outstanding = False
         self.profile_limit = profile_limit   # max characteristics this "watch" accepts
+        self.connections = 3                 # free Bluetooth connections on this "watch"
+
+    def getAvailableConnectionCount(self):
+        return self.connections
 
     def registerProfile(self, svc, chars):
         ok = len(chars) <= self.profile_limit
@@ -356,12 +374,16 @@ class FakeBle:
             self.delegate.onScanResults([ScanResult(m) for m in self.machines])
 
     def pairDevice(self, result):
+        if self.connections == 0:
+            raise BleException("no connection available")
         dev = FakeDevice(self, result.machine)
         self.paired.append(dev)
         result.machine.pair_attempts += 1
 
         def connect():
-            if dev in self.paired and result.machine.rejects:
+            if dev in self.paired and result.machine.secure:
+                self.delegate.onConnectedStateChanged(dev, L.CONNECTION_STATE_REJECTED)
+            elif dev in self.paired and result.machine.rejects:
                 self.delegate.onConnectedStateChanged(dev, L.CONNECTION_STATE_DISCONNECTED)
             elif dev in self.paired and result.machine.connectable:
                 result.machine.connected = True
@@ -426,13 +448,19 @@ class Watch:
         self.follower.onTimerResume()
 
     def lap(self):
-        """lap key: in a workout it ends the step (onTimerLap + onWorkoutStepComplete)"""
+        """lap key: in a workout it ends the step (only onWorkoutStepComplete), else a plain lap"""
         w = self.workout
-        self.st.lapReset()
         if w.steps is not None and w.index < len(w.steps):
             w.index += 1
             w.elapsed_in_step = 0.0
-            self.follower.onStepComplete()
+            self.step_complete()
+        else:
+            self.st.lapReset()                     # view.onTimerLap
+
+    def step_complete(self):
+        """view.onWorkoutStepComplete: the watch does not call onTimerLap for a step change"""
+        self.st.lapReset()
+        self.follower.onStepComplete()
 
     def auto_lap(self):
         """Auto Lap (every km): only onTimerLap, the workout step does not change"""
@@ -467,8 +495,7 @@ class Watch:
             if w.elapsed_in_step >= w.steps[w.index][0]:
                 w.index += 1
                 w.elapsed_in_step = 0.0
-                self.st.lapReset()                 # view.onTimerLap
-                self.follower.onStepComplete()     # view.onWorkoutStepComplete
+                self.step_complete()
                 self.step_changes.append(now)
         self.mgr.tick()
         self.st.tick(self.timer_on, dt)

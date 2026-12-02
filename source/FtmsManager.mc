@@ -33,7 +33,6 @@ class FtmsManager extends Ble.BleDelegate {
 
     // what the machine can do (assumed until it tells us otherwise)
     var profileLevel = 0;        // 3 = everything, 2 = data + control, 1 = data only
-    var machineFeatures = 0;
     var targetFeatures = 0;
     var speedSupported = true;
     var inclineSupported = true;
@@ -75,6 +74,7 @@ class FtmsManager extends Ble.BleDelegate {
     hidden var cpWaiting = -1;   // op code waiting for its Control Point response
     hidden var cpSince = 0;
     hidden var noIndications = false;
+    hidden var cpSubscribed = false;   // Control Point indications were asked for on this link
     hidden var cpTimeouts = 0;   // Control Point responses missed in a row
     hidden var setupProblem = "";  // kept as the problem once the link is ready
     hidden var controlRequested = false;
@@ -176,6 +176,16 @@ class FtmsManager extends Ble.BleDelegate {
         return true;
     }
 
+    // A setting was changed during the activity. Control switched on while connected: the
+    // Control Point indications were not set up when the link was made, do it now.
+    function settingsChanged() {
+        if (cfg.controlEnabled && !cpSubscribed && profileLevel >= 2
+                && (link == LINK_SETUP || link == LINK_READY)) {
+            subscribeCp();
+            pump();
+        }
+    }
+
     function statusText() {
         if (link == LINK_REGISTERING) { return "Starting BLE"; }
         if (link == LINK_ERROR) { return problem; }
@@ -187,6 +197,7 @@ class FtmsManager extends Ble.BleDelegate {
                 }
             }
             if (real == 0) {
+                if (problem.equals("BLE busy")) { return problem; }   // pairing just failed for that
                 if (Sys.getTimer() - searchSince < 10000) { return "Searching..."; }
                 var n = recentSeen().size();
                 return (n == 0) ? "No BLE devices" : "No FTMS (" + n + " seen)";
@@ -504,7 +515,7 @@ class FtmsManager extends Ble.BleDelegate {
             device = null;
         }
         if (device == null) {
-            problem = "Pair failed";
+            problem = noFreeConnection() ? "BLE busy" : "Pair failed";
             if (bestRank == 0) {
                 exclude(best);             // a blind probe: move on to the next device
             }
@@ -523,6 +534,15 @@ class FtmsManager extends Ble.BleDelegate {
         setLink(LINK_CONNECTING);
         if (device.isConnected()) {        // onConnectedStateChanged is not always called
             onLinkUp();
+        }
+    }
+
+    // Other Connect IQ fields and apps share the watch's few Bluetooth connections.
+    hidden function noFreeConnection() {
+        try {
+            return (Ble has :getAvailableConnectionCount) && Ble.getAvailableConnectionCount() == 0;
+        } catch (e) {
+            return false;
         }
     }
 
@@ -617,6 +637,7 @@ class FtmsManager extends Ble.BleDelegate {
         noIndications = false;
         cpTimeouts = 0;
         setupProblem = "";
+        cpSubscribed = false;
         if (profileLevel == 3) {
             queue.add([OP_READ, featUuid, null, 0]);
             queue.add([OP_READ, speedRangeUuid, null, 0]);
@@ -626,9 +647,16 @@ class FtmsManager extends Ble.BleDelegate {
         if (profileLevel >= 2) {
             queue.add([OP_CCCD, statusUuid, [0x01, 0x00]b, 0]);    // notify
             if (cfg.controlEnabled) {
-                queue.add([OP_CCCD, cpUuid, [0x02, 0x00]b, 0]);    // indicate
+                subscribeCp();
             }
         }
+    }
+
+    hidden function subscribeCp() {
+        cpSubscribed = true;
+        noIndications = false;
+        cpTimeouts = 0;
+        queue.add([OP_CCCD, cpUuid, [0x02, 0x00]b, 0]);            // indicate
     }
 
     // ------------------------------------------------------------------ GATT queue
@@ -820,9 +848,10 @@ class FtmsManager extends Ble.BleDelegate {
             controlRequested = false;
             resend(isSpeed);
             retrying = true;
-        } else if (result == Ftms.RES_FAILED && !resumeTried && st.beltRunning()) {
+        } else if (result == Ftms.RES_FAILED && !resumeTried && st.beltRunning() && !st.stoppedByUser) {
             // Some machines only accept targets after an FTMS "start". The belt is already
-            // moving, so Start/Resume does not change anything physically.
+            // moving, so Start/Resume does not change anything physically. Never after a console
+            // Stop: the belt still moves while it slows down, and a start would undo the stop.
             resumeTried = true;
             ensureControl();
             enqueueCpFirst([0x07]b);       // before any other queued command (e.g. the incline)
@@ -866,13 +895,11 @@ class FtmsManager extends Ble.BleDelegate {
             if (cfg.mphMode) {
                 s = s * Ftms.MPH_TO_KMH;
             }
-            st.machineTargetSpeed = s;
             if (follower != null) {
                 follower.onMachineTarget(true, s);
             }
         } else if (op == Ftms.ST_TARGET_INCLINE && v.size() >= 3) {
             var p = Ftms.s16(v, 1) / 10.0;
-            st.machineTargetIncline = p;
             if (follower != null) {
                 follower.onMachineTarget(false, p);
             }
@@ -967,6 +994,13 @@ class FtmsManager extends Ble.BleDelegate {
             }
         } else if (link == LINK_DISCOVERING || link == LINK_SETUP || link == LINK_READY) {
             onLinkDown();
+        } else if (link == LINK_CONNECTING && dev != null && dev == device && state == 2) {
+            // 2 = CONNECTION_STATE_REJECTED (API 5.1, a number here for older watches): the
+            // device wants a secure pairing the watch won't give it, so it will never connect.
+            if (targetRank < 2) {
+                exclude(target);
+            }
+            dropAndRescan("Rejected");
         } else if (link == LINK_CONNECTING && dev != null && dev == device) {
             // The attempt failed. The stack may still retry by itself, so don't give up at
             // once: let the connect timeout run out within 5 s instead of 15.
@@ -985,7 +1019,6 @@ class FtmsManager extends Ble.BleDelegate {
             if (u.equals(featUuid)) {
                 var f = Ftms.parseFeature(value);
                 if (f != null) {
-                    machineFeatures = f[0];
                     targetFeatures = f[1];
                     // Only trust "not supported" if the machine reports any target bits at all.
                     if (targetFeatures != 0) {

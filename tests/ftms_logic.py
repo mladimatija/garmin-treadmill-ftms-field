@@ -135,19 +135,12 @@ class Ftms:
         if (flags & Ftms.F_INST_PACE) != 0: i += 1
         if (flags & Ftms.F_AVG_PACE) != 0: i += 1
         if (flags & Ftms.F_ENERGY) != 0:
-            if i + 5 > n: return got
-            kcal = Ftms.u16(b, i)
-            if kcal != 0xFFFF:
-                st.machineEnergy = kcal
             i += 5
-        if (flags & Ftms.F_HEART_RATE) != 0:
-            if i + 1 > n: return got
-            st.machineHr = b[i]
-            i += 1
+        if (flags & Ftms.F_HEART_RATE) != 0: i += 1
         if (flags & Ftms.F_MET) != 0: i += 1
         if (flags & Ftms.F_ELAPSED) != 0:
             if i + 2 > n: return got
-            st.machineElapsed = Ftms.u16(b, i)
+            st.onMachineElapsed(Ftms.u16(b, i))
             i += 2
         return got
 
@@ -257,21 +250,71 @@ class Targets:
             return None
         return v
 
+    INCLINE_WORDS = ["incl", "grad", "slope"]
+
     @staticmethod
     def inclineFromText(text):
         if text is None:
             return None
-        v = Targets.numberBefore(text.lower(), "%")
-        if v is not None and (v < -10.0 or v > 40.0):
-            return None
-        return v
+        chars = text.lower()
+        bare = None
+        for i in range(len(chars)):
+            if ord(chars[i]) != 37:
+                continue
+            n = Targets.numberAt(chars, i, True)
+            if n is None or n[1] < -10.0 or n[1] > 40.0:
+                continue
+            if Targets.namedIncline(chars, n[0], i + 1):
+                return n[1]
+            if bare is None and n[1] <= 15.0 and not Targets.isLetter(Targets.charAfterSpaces(chars, i + 1)):
+                bare = n[1]
+        return bare
+
+    @staticmethod
+    def namedIncline(chars, start, after):
+        while after < len(chars) and ord(chars[after]) == 32:
+            after += 1
+        e = start
+        while e > 0 and not Targets.isLetter(ord(chars[e - 1])) and not Targets.isDigit(ord(chars[e - 1])) \
+                and ord(chars[e - 1]) != 37:
+            e -= 1
+        b = e
+        while b > 0 and Targets.isLetter(ord(chars[b - 1])):
+            b -= 1
+        for w in Targets.INCLINE_WORDS:
+            if Targets.startsWith(chars, after, w) or (b < e and Targets.startsWith(chars, b, w)):
+                return True
+        return False
+
+    @staticmethod
+    def startsWith(chars, at, w):
+        if at + len(w) > len(chars):
+            return False
+        for i in range(len(w)):
+            if chars[at + i] != w[i]:
+                return False
+        return True
+
+    @staticmethod
+    def charAfterSpaces(chars, at):
+        while at < len(chars) and ord(chars[at]) == 32:
+            at += 1
+        return ord(chars[at]) if at < len(chars) else 0
+
+    @staticmethod
+    def isLetter(c):
+        return 97 <= c <= 122
 
     @staticmethod
     def numberBefore(t, unit):
         idx = t.find(unit)
         if idx < 0:
             return None
-        chars = t
+        n = Targets.numberAt(t, idx, False)
+        return n[1] if n is not None else None
+
+    @staticmethod
+    def numberAt(chars, idx, signed):
         n = Targets.numberEndingAt(chars, idx)
         if n is None:
             return None
@@ -279,10 +322,13 @@ class Targets:
         if start > 0 and ord(chars[start - 1]) == 45:
             if start > 1 and Targets.isDigit(ord(chars[start - 2])):
                 lo = Targets.numberEndingAt(chars, start - 1)
+                if lo is not None and (signed or (lo[1] <= v and lo[1] * 2.0 >= v)):
+                    return [lo[0], (lo[1] + v) / 2.0]
                 if lo is not None:
-                    return (lo[1] + v) / 2.0
-            v = -v
-        return v
+                    return [start, v]
+            if signed:
+                return [start - 1, -v]
+        return [start, v]
 
     @staticmethod
     def numberEndingAt(chars, end):
@@ -432,11 +478,6 @@ class TreadmillState:
         self.incline = 0.0
         self.hasMachineDistance = False
         self.hasMachineElevation = False
-        self.machineEnergy = -1
-        self.machineHr = 0
-        self.machineElapsed = -1
-        self.machineTargetSpeed = -1.0
-        self.machineTargetIncline = -100.0
         self.lastPacketMs = 0
         self.stoppedByUser = False
         self.safetyKey = False
@@ -456,13 +497,39 @@ class TreadmillState:
         self.lapAscent = 0.0
         self.lapInclineDist = 0.0
         self._distBase = -1
+        self._distChangeMs = 0
+        self._distSeenMs = 0
+        self._distOwed = 0.0
+        self._distStuck = False
         self._elevBase = -1.0
+        self._elevOwed = 0.0
+        self._elevStuck = False
+        self._elapsedLast = -1
+        self._elapsedSame = 0
+        self._elapsedChangeMs = 0
+        self._elapsedLive = False
 
     def isFresh(self):
         return self.lastPacketMs != 0 and get_timer() - self.lastPacketMs < 5000
 
     def beltRunning(self):
-        return self.isFresh() and self.hasSpeed and self.speedKmh > 0.3 and not self.safetyKey
+        return self.isFresh() and self.hasSpeed and self.speedKmh > 0.3 and not self.safetyKey \
+            and not self._elapsedStalled()
+
+    def _elapsedStalled(self):
+        return self._elapsedLive and self._elapsedSame >= 3 and get_timer() - self._elapsedChangeMs > 3000
+
+    def onMachineElapsed(self, v):
+        if self._elapsedLast >= 0 and v != self._elapsedLast:
+            if self._elapsedStalled():
+                self.stoppedByUser = False
+                self.safetyKey = False
+            self._elapsedLive = True
+            self._elapsedSame = 0
+            self._elapsedChangeMs = get_timer()
+        elif self._elapsedSame < 3:
+            self._elapsedSame += 1
+        self._elapsedLast = v
 
     def setSpeed(self, v):
         gap = self.lastPacketMs != 0 and get_timer() - self.lastPacketMs > 5000
@@ -480,14 +547,27 @@ class TreadmillState:
 
     def onMachineDistance(self, total):
         self.hasMachineDistance = True
-        self.lastPacketMs = get_timer()
+        now = get_timer()
+        self.lastPacketMs = now
+        quiet = (now - self._distSeenMs) / 1000.0
+        self._distSeenMs = now
         if self._distBase < 0:
             self._distBase = total
+            self._distChangeMs = now
             return
         d = total - self._distBase
         self._distBase = total
-        if 0 < d < 1000 and self.timerOn:
-            self._addDistance(float(d))
+        if d == 0:
+            return
+        since = (now - self._distChangeMs) / 1000.0
+        self._distChangeMs = now
+        self._distOwed = 0.0
+        if d < 0 or d > since * 7.0 + 50.0 or not self.timerOn or self._distStuck:
+            return
+        if quiet > 6.0:
+            self.sessTime += quiet - 5.0
+            self.lapTime += quiet - 5.0
+        self._addDistance(float(d))
 
     def onMachineElevation(self, total):
         self.hasMachineElevation = True
@@ -496,7 +576,9 @@ class TreadmillState:
             return
         d = total - self._elevBase
         self._elevBase = total
-        if 0.0 < d < 100.0 and self.timerOn:
+        if d > 0.0:
+            self._elevOwed = 0.0
+        if 0.0 < d < 100.0 and self.timerOn and not self._elevStuck:
             self.sessAscent += d
             self.lapAscent += d
 
@@ -506,8 +588,15 @@ class TreadmillState:
             return
         self.sessTime += dt
         self.lapTime += dt
-        if not self.hasMachineDistance:
-            self._addDistance(self.speedKmh / 3.6 * dt)
+        step = self.speedKmh / 3.6 * dt
+        if not self.hasMachineDistance or self._distStuck:
+            self._addDistance(step)
+        else:
+            self._distOwed += step
+            if self._distOwed > 30.0:
+                self._distStuck = True
+                self._addDistance(self._distOwed)
+                self._distOwed = 0.0
 
     def _addDistance(self, d):
         self.sessDist += d
@@ -515,10 +604,18 @@ class TreadmillState:
         inc = self.incline if self.hasIncline else 0.0
         self.sessInclineDist += inc * d
         self.lapInclineDist += inc * d
-        if not self.hasMachineElevation and inc > 0.0:
-            up = d * inc / 100.0
-            self.sessAscent += up
-            self.lapAscent += up
+        if inc <= 0.0:
+            return
+        up = d * inc / 100.0
+        if self.hasMachineElevation and not self._elevStuck:
+            self._elevOwed += up
+            if self._elevOwed <= 2.0:
+                return
+            self._elevStuck = True
+            up = self._elevOwed
+            self._elevOwed = 0.0
+        self.sessAscent += up
+        self.lapAscent += up
 
     def sessAvgSpeed(self):
         return self.sessDist / self.sessTime * 3.6 if self.sessTime > 0.0 else 0.0
@@ -565,7 +662,7 @@ class FieldSettings:
 # ---------------------------------------------------------------- FtmsManager.mc
 SCAN_STATE_OFF, SCAN_STATE_SCANNING = 0, 1
 STATUS_SUCCESS = 0
-CONNECTION_STATE_CONNECTED, CONNECTION_STATE_DISCONNECTED = 1, 2
+CONNECTION_STATE_DISCONNECTED, CONNECTION_STATE_CONNECTED, CONNECTION_STATE_REJECTED = 0, 1, 2
 CCCD = "2902"
 
 LINK_REGISTERING, LINK_SCANNING, LINK_CONNECTING, LINK_DISCOVERING, LINK_SETUP, LINK_READY, \
@@ -585,7 +682,6 @@ class FtmsManager:
         self.problem = ""
         self.follower = None
         self.profileLevel = 0
-        self.machineFeatures = 0
         self.targetFeatures = 0
         self.speedSupported = True
         self.inclineSupported = True
@@ -622,6 +718,7 @@ class FtmsManager:
         self.cpWaiting = -1
         self.cpSince = 0
         self.noIndications = False
+        self.cpSubscribed = False
         self.cpTimeouts = 0
         self.setupProblem = ""
         self.controlRequested = False
@@ -690,12 +787,19 @@ class FtmsManager:
         self.pump()
         return True
 
+    def settingsChanged(self):
+        if self.cfg.controlEnabled and not self.cpSubscribed and self.profileLevel >= 2 \
+                and self.link in (LINK_SETUP, LINK_READY):
+            self.subscribeCp()
+            self.pump()
+
     def statusText(self):
         if self.link == LINK_REGISTERING: return "Starting BLE"
         if self.link == LINK_ERROR: return self.problem
         if self.link == LINK_SCANNING:
             real = sum(1 for c in self.candidates if c[3] > 0)
             if real == 0:
+                if self.problem == "BLE busy": return self.problem
                 if get_timer() - self.searchSince < 10000: return "Searching..."
                 n = len(self.recentSeen())
                 return "No BLE devices" if n == 0 else "No FTMS (%d seen)" % n
@@ -880,7 +984,7 @@ class FtmsManager:
         except BleException:
             self.device = None
         if self.device is None:
-            self.problem = "Pair failed"
+            self.problem = "BLE busy" if self.noFreeConnection() else "Pair failed"
             if bestRank == 0:
                 self.exclude(best)
             self.startScan()
@@ -896,6 +1000,12 @@ class FtmsManager:
         self.setLink(LINK_CONNECTING)
         if self.device.isConnected():
             self.onLinkUp()
+
+    def noFreeConnection(self):
+        try:
+            return self.ble.getAvailableConnectionCount() == 0
+        except BleException:
+            return False
 
     def onLinkUp(self):
         self.resetSession()
@@ -948,6 +1058,7 @@ class FtmsManager:
         self.noIndications = False
         self.cpTimeouts = 0
         self.setupProblem = ""
+        self.cpSubscribed = False
         if self.profileLevel == 3:
             self.queue.append([OP_READ, self.featUuid, None, 0])
             self.queue.append([OP_READ, self.speedRangeUuid, None, 0])
@@ -956,7 +1067,13 @@ class FtmsManager:
         if self.profileLevel >= 2:
             self.queue.append([OP_CCCD, self.statusUuid, bytes([0x01, 0x00]), 0])
             if self.cfg.controlEnabled:
-                self.queue.append([OP_CCCD, self.cpUuid, bytes([0x02, 0x00]), 0])
+                self.subscribeCp()
+
+    def subscribeCp(self):
+        self.cpSubscribed = True
+        self.noIndications = False
+        self.cpTimeouts = 0
+        self.queue.append([OP_CCCD, self.cpUuid, bytes([0x02, 0x00]), 0])
 
     # GATT queue
     def getChar(self, uuid):
@@ -1087,7 +1204,8 @@ class FtmsManager:
             self.controlRequested = False
             self.resend(isSpeed)
             retrying = True
-        elif result == Ftms.RES_FAILED and not self.resumeTried and self.st.beltRunning():
+        elif result == Ftms.RES_FAILED and not self.resumeTried and self.st.beltRunning() \
+                and not self.st.stoppedByUser:
             self.resumeTried = True
             self.ensureControl()
             self.enqueueCpFirst(bytes([0x07]))
@@ -1124,12 +1242,10 @@ class FtmsManager:
             s = Ftms.u16(v, 1) / 100.0
             if self.cfg.mphMode:
                 s = s * Ftms.MPH_TO_KMH
-            self.st.machineTargetSpeed = s
             if self.follower is not None:
                 self.follower.onMachineTarget(True, s)
         elif op == Ftms.ST_TARGET_INCLINE and len(v) >= 3:
             p = Ftms.s16(v, 1) / 10.0
-            self.st.machineTargetIncline = p
             if self.follower is not None:
                 self.follower.onMachineTarget(False, p)
         elif op == Ftms.ST_CONTROL_LOST:
@@ -1194,6 +1310,10 @@ class FtmsManager:
                 self.onLinkUp()
         elif self.link in (LINK_DISCOVERING, LINK_SETUP, LINK_READY):
             self.onLinkDown()
+        elif self.link == LINK_CONNECTING and dev is not None and dev is self.device and state == 2:
+            if self.targetRank < 2:
+                self.exclude(self.target)
+            self.dropAndRescan("Rejected")
         elif self.link == LINK_CONNECTING and dev is not None and dev is self.device:
             now = get_timer()
             if now - self.linkSince < 10000:
@@ -1207,7 +1327,7 @@ class FtmsManager:
             if u == self.featUuid:
                 f = Ftms.parseFeature(value)
                 if f is not None:
-                    self.machineFeatures, self.targetFeatures = f
+                    self.targetFeatures = f[1]
                     if self.targetFeatures != 0:
                         self.speedSupported = (self.targetFeatures & 0x01) != 0
                         self.inclineSupported = (self.targetFeatures & 0x02) != 0
@@ -1306,6 +1426,8 @@ class WorkoutFollower:
                 self.pendingApply = True
             return
         self.remoteStartPending = False
+        if self.st.stoppedByUser:
+            return
         if self.pendingApply:
             self.apply(now)
         self.watchForOverride(now)

@@ -11,11 +11,6 @@ class TreadmillState {
     var incline = 0.0;            // %
     var hasMachineDistance = false;
     var hasMachineElevation = false;
-    var machineEnergy = -1;       // kcal, the machine's own estimate
-    var machineHr = 0;
-    var machineElapsed = -1;      // s
-    var machineTargetSpeed = -1.0;   // last "target speed changed" status
-    var machineTargetIncline = -100.0;
     var lastPacketMs = 0;
 
     // ---- machine status ----
@@ -42,7 +37,17 @@ class TreadmillState {
     var lapInclineDist = 0.0;
 
     hidden var distBase = -1;
+    hidden var distChangeMs = 0;      // when the machine's distance counter last moved
+    hidden var distSeenMs = 0;        // when it was last received
+    hidden var distOwed = 0.0;        // m run (from the speed) since the counter last moved
+    hidden var distStuck = false;     // the counter doesn't count: use the speed instead
     hidden var elevBase = -1.0;
+    hidden var elevOwed = 0.0;        // same for the elevation gain counter
+    hidden var elevStuck = false;
+    hidden var elapsedLast = -1;      // the machine's elapsed time (s)
+    hidden var elapsedSame = 0;       // packets in a row in which it did not change
+    hidden var elapsedChangeMs = 0;
+    hidden var elapsedLive = false;   // it has been seen counting, so standing still means paused
 
     function initialize() {
     }
@@ -52,7 +57,28 @@ class TreadmillState {
     }
 
     function beltRunning() {
-        return isFresh() && hasSpeed && speedKmh > 0.3 && !safetyKey;
+        return isFresh() && hasSpeed && speedKmh > 0.3 && !safetyKey && !elapsedStalled();
+    }
+
+    // Some consoles keep sending the last speed after the belt has stopped. Their elapsed
+    // time gives it away: it was counting and now stands still.
+    hidden function elapsedStalled() {
+        return elapsedLive && elapsedSame >= 3 && Sys.getTimer() - elapsedChangeMs > 3000;
+    }
+
+    function onMachineElapsed(v) {
+        if (elapsedLast >= 0 && v != elapsedLast) {
+            if (elapsedStalled()) {        // counting again = the belt was restarted
+                stoppedByUser = false;
+                safetyKey = false;
+            }
+            elapsedLive = true;
+            elapsedSame = 0;
+            elapsedChangeMs = Sys.getTimer();
+        } else if (elapsedSame < 3) {
+            elapsedSame += 1;
+        }
+        elapsedLast = v;
     }
 
     function setSpeed(v) {
@@ -79,16 +105,33 @@ class TreadmillState {
     // timer runs is added, so time on the belt before pressing Start is ignored.
     function onMachineDistance(total) {
         hasMachineDistance = true;
-        lastPacketMs = Sys.getTimer();
+        var now = Sys.getTimer();
+        lastPacketMs = now;
+        var quiet = (now - distSeenMs) / 1000.0;      // s without this counter (link lost)
+        distSeenMs = now;
         if (distBase < 0) {
             distBase = total;
+            distChangeMs = now;
             return;
         }
         var d = total - distBase;
         distBase = total;
-        if (d > 0 && d < 1000 && timerOn) {   // negative = machine reset, huge = glitch
-            addDistance(d.toFloat());
+        if (d == 0) {
+            return;
         }
+        var since = (now - distChangeMs) / 1000.0;
+        distChangeMs = now;
+        distOwed = 0.0;
+        // negative = machine reset; more than a belt covers in that time (25 km/h) = glitch.
+        // What was run while the link was lost still counts, however long that took.
+        if (d < 0 || d > since * 7.0 + 50.0 || !timerOn || distStuck) {
+            return;
+        }
+        if (quiet > 6.0) {                 // tick() stopped the clock 5 s after the last packet
+            sessTime += quiet - 5.0;
+            lapTime += quiet - 5.0;
+        }
+        addDistance(d.toFloat());
     }
 
     // The machine's own positive elevation gain counter (m).
@@ -100,7 +143,10 @@ class TreadmillState {
         }
         var d = total - elevBase;
         elevBase = total;
-        if (d > 0.0 && d < 100.0 && timerOn) {
+        if (d > 0.0) {
+            elevOwed = 0.0;
+        }
+        if (d > 0.0 && d < 100.0 && timerOn && !elevStuck) {
             sessAscent += d;
             lapAscent += d;
         }
@@ -114,8 +160,18 @@ class TreadmillState {
         }
         sessTime += dt;
         lapTime += dt;
-        if (!hasMachineDistance) {
-            addDistance(speedKmh / 3.6 * dt);   // machine has no distance field: integrate speed
+        var step = speedKmh / 3.6 * dt;
+        if (!hasMachineDistance || distStuck) {
+            addDistance(step);             // no (working) distance counter: integrate the speed
+        } else {
+            // Some consoles send a distance that never moves, or only in big steps. 30 m on
+            // the belt without a change: stop trusting it for the rest of the activity.
+            distOwed += step;
+            if (distOwed > 30.0) {
+                distStuck = true;
+                addDistance(distOwed);
+                distOwed = 0.0;
+            }
         }
     }
 
@@ -125,11 +181,21 @@ class TreadmillState {
         var inc = hasIncline ? incline : 0.0;
         sessInclineDist += inc * d;
         lapInclineDist += inc * d;
-        if (!hasMachineElevation && inc > 0.0) {
-            var up = d * inc / 100.0;
-            sessAscent += up;
-            lapAscent += up;
+        if (inc <= 0.0) {
+            return;
         }
+        var up = d * inc / 100.0;
+        if (hasMachineElevation && !elevStuck) {
+            elevOwed += up;                // the machine counts the climb itself...
+            if (elevOwed <= 2.0) {
+                return;
+            }
+            elevStuck = true;              // ...or not: 2 m climbed and its counter never moved
+            up = elevOwed;
+            elevOwed = 0.0;
+        }
+        sessAscent += up;
+        lapAscent += up;
     }
 
     function sessAvgSpeed() {

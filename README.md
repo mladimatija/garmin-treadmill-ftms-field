@@ -193,7 +193,7 @@ Not supported:
 | Setting | Default | What it does |
 |---|---|---|
 | Control speed and incline from the workout | On | Off = read-only, never sends a command |
-| Read "km/h" and "% incline" from step notes | On | e.g. `Treadmill 12.0 km/h, 1% incline`, `12,5 kph @ 2 %`, `7.5 mph`. A range gives its middle: `12-13 km/h` → 12.5 |
+| Read "km/h" and "% incline" from step notes | On | e.g. `Treadmill 12.0 km/h, 1% incline`, `12,5 kph @ 2 %`, `7.5 mph`. A range gives its middle: `12-13 km/h` → 12.5. See [Step notes](#step-notes) |
 | Otherwise use the middle of the pace target | On | 4:55–5:05 → 12.0, 4:28–4:34 → 13.3, 5:50–6:10 → 10.0 km/h |
 | Incline when a step gives none | 1.0 % | Only for steps that set a speed. −1 = leave the incline as it is |
 | Never set speed above | 16 km/h | Hard limit on every command |
@@ -201,11 +201,23 @@ Not supported:
 | After I change the console, take over again at the next step | On | Off = one console change ends automatic control for the rest of the workout |
 | Start the belt from the watch Start button | **Off** | See [Safety](#safety) |
 | Pausing the watch pauses the belt | Off | |
-| Big number | Speed | Speed (km/h) or pace (min/km) |
+| Big number | Speed | Speed or pace, in the watch's own units (km/h and /km, or mph and /mi) |
 | Only treadmills whose name contains | empty | Empty = connect to the closest treadmill |
 | Ignore treadmills weaker than | −90 dBm | Raise (e.g. −65) if it picks up the neighbouring treadmill |
 | Treadmill works in mph | Off | Only for consoles that report mph over FTMS |
 | Record treadmill data in the activity | On | Developer fields in the FIT file |
+
+The speed and incline limits are always in km/h and %, and the developer fields in the activity
+are always metric. Only the screen follows the watch's unit setting.
+
+### Step notes
+
+- Write the speed and incline **first**: `12.0 km/h, 1% incline. Threshold, relaxed shoulders`.
+  Some watches pass only about the first 50 characters of a note to the field.
+- A `%` is an incline when the note says so (`1% incline`, `grade 2%`, `incline: 3 %`), or when it
+  stands alone at 15 or less (`12 km/h, 1%`). Percentages of something else are ignored:
+  `80% effort`, `HR under 85%`, `70% of max`.
+- A dash is a range only when it reads like one: `12-13 km/h` is 12.5, `Rep 2-12 km/h` is 12.
 
 ## Using it
 
@@ -273,7 +285,9 @@ The field is built to stay out of the way:
 - The belt is **never started from the watch** unless you turn that setting on, and even then only
   within 10 seconds of pressing Start/Resume on the watch, never later (e.g. after reconnecting).
 - Speed and incline are always clamped to your limits and to the machine's range.
-- Any change on the console is a manual override. The console's Stop button and the safety key always win.
+- Any change on the console is a manual override. The console's Stop button and the safety key
+  always win: once the console reports a stop, nothing is sent while the belt slows down, not even
+  when a new step begins.
 - While the watch is paused nothing is sent. Console changes made while paused are not overrides,
   and Resume brings the belt back to the current step.
 - If the belt stops (safety key, Stop) and you restart it from the console while the watch timer is
@@ -314,8 +328,9 @@ the next person with the same machine.
 | `No BLE devices` | Restart the watch, and make sure its Bluetooth (phone connection) isn't switched off. |
 | Connects to the wrong treadmill | Raise the signal limit to −65 dBm so only the console you're standing at qualifies. *Only treadmills whose name contains* works only for consoles whose name the watch can see: Matrix consoles hide theirs, and with a name filter set the watch doesn't try unnamed devices at all. |
 | Stays on `No FTMS (n seen)` after several `Checking` tries | It tried the six strongest devices and none was a treadmill. Make sure the console's pairing screen is open and nothing else is connected to it, then stop and restart the activity to search again. |
-| `BLE busy` | Too many Bluetooth sensors or apps on the watch; remove another Connect IQ Bluetooth field from the screen. |
+| `BLE busy` | The watch has no free Bluetooth connection or profile slot for the field; other Connect IQ fields share them. Remove another Connect IQ Bluetooth field from the activity's data screens. |
 | Speed is off by a factor of 1.6 | Turn on *Treadmill works in mph*. |
+| Distance or climb differs a little from the console | A console whose distance or elevation counter doesn't move (or moves in big steps) is ignored after 30 m / 2 m of climb; the field then works them out from the belt speed and incline. |
 | `No data` with `Notify failed` below | The treadmill turned down the request for its live data three times. Stop and restart the activity; if it keeps happening, restart the console's Bluetooth. |
 | `REFUSED` with `Speed Refused` / `Incline Refused` | Some consoles want an FTMS start first; the field already sends one per step while the belt is moving. If the console still refuses, set that value by hand. |
 | The field shows `IQ!` | The field crashed. Please [open an issue](https://github.com/mladimatija/garmin-treadmill-ftms-field/issues) with `GARMIN/APPS/LOGS/CIQ_LOG.YML` from the watch. |
@@ -390,15 +405,22 @@ Pushing a tag `vX.Y.Z` runs [`release.yml`](.github/workflows/release.yml). It r
 every watch in `manifest.xml` and publishes a GitHub release with all builds in one zip and its
 SHA-256. The tag must match the `version` in `manifest.xml`, and the field name (`AppName` in
 `resources/strings/strings.xml`) ends with the same version so a sideloaded build can be told apart
-on the watch (a test checks this):
+on the watch. [`CHANGELOG.md`](CHANGELOG.md) needs a section for the version: it becomes the
+release's description. Tests check all three:
 
 ```sh
-# bump version="X.Y.Z" in manifest.xml and AppName in resources/strings/strings.xml, commit, then
+# bump version="X.Y.Z" in manifest.xml and AppName in resources/strings/strings.xml, rename
+# "## [Unreleased]" in CHANGELOG.md to "## [X.Y.Z] - date" (and add its link at the end), commit, then
 git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
-The workflow needs these repository secrets:
+[`release-notes.yml`](.github/workflows/release-notes.yml) writes the `CHANGELOG.md` sections into
+releases that already exist: run it from the Actions tab for one tag or for all of them, e.g. after
+correcting the changelog. It also runs when a release is published by hand. It only replaces the
+part of a description it wrote before.
+
+The release workflow needs these repository secrets:
 
 | Secret | Value |
 |---|---|
