@@ -574,6 +574,15 @@ class TestSessions(unittest.TestCase):
         self.assertEqual(w.follower.modeText(), "AUTO")
         self.assertAlmostEqual(m.speed, 12.0, places=1)
 
+    def test_no_free_bluetooth_connection(self):
+        w, m = self.gym()
+        w.ble.connections = 0
+        w.run(20)
+        self.assertEqual(w.mgr.statusText(), "BLE busy")
+        w.ble.connections = 1
+        w.run(15)
+        self.assertTrue(w.mgr.isReady())
+
     def test_reconnect_keeps_a_console_change(self):
         w, m = self.gym(workout=sim.interval_workout(True))
         self.warm_up_and_start(w, m)

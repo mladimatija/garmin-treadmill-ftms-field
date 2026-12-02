@@ -799,6 +799,7 @@ class FtmsManager:
         if self.link == LINK_SCANNING:
             real = sum(1 for c in self.candidates if c[3] > 0)
             if real == 0:
+                if self.problem == "BLE busy": return self.problem
                 if get_timer() - self.searchSince < 10000: return "Searching..."
                 n = len(self.recentSeen())
                 return "No BLE devices" if n == 0 else "No FTMS (%d seen)" % n
@@ -983,7 +984,7 @@ class FtmsManager:
         except BleException:
             self.device = None
         if self.device is None:
-            self.problem = "Pair failed"
+            self.problem = "BLE busy" if self.noFreeConnection() else "Pair failed"
             if bestRank == 0:
                 self.exclude(best)
             self.startScan()
@@ -999,6 +1000,12 @@ class FtmsManager:
         self.setLink(LINK_CONNECTING)
         if self.device.isConnected():
             self.onLinkUp()
+
+    def noFreeConnection(self):
+        try:
+            return self.ble.getAvailableConnectionCount() == 0
+        except BleException:
+            return False
 
     def onLinkUp(self):
         self.resetSession()
