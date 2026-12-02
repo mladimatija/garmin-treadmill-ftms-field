@@ -201,11 +201,14 @@ Not supported:
 | After I change the console, take over again at the next step | On | Off = one console change ends automatic control for the rest of the workout |
 | Start the belt from the watch Start button | **Off** | See [Safety](#safety) |
 | Pausing the watch pauses the belt | Off | |
-| Big number | Speed | Speed (km/h) or pace (min/km) |
+| Big number | Speed | Speed or pace, in the watch's own units (km/h and /km, or mph and /mi) |
 | Only treadmills whose name contains | empty | Empty = connect to the closest treadmill |
 | Ignore treadmills weaker than | −90 dBm | Raise (e.g. −65) if it picks up the neighbouring treadmill |
 | Treadmill works in mph | Off | Only for consoles that report mph over FTMS |
 | Record treadmill data in the activity | On | Developer fields in the FIT file |
+
+The speed and incline limits are always in km/h and %, and the developer fields in the activity
+are always metric. Only the screen follows the watch's unit setting.
 
 ### Step notes
 

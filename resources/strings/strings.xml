@@ -16,8 +16,8 @@
     <string id="MphModeTitle">Treadmill works in mph</string>
     <string id="RecordFitTitle">Record treadmill data in the activity</string>
     <string id="MainValueTitle">Big number</string>
-    <string id="MainSpeed">Speed (km/h)</string>
-    <string id="MainPace">Pace (min/km)</string>
+    <string id="MainSpeed">Speed</string>
+    <string id="MainPace">Pace</string>
 
     <!-- FIT contributions -->
     <string id="FitSpeed">Treadmill speed</string>
