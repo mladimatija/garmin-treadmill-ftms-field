@@ -499,6 +499,44 @@ class TestSessions(unittest.TestCase):
         w.run(5)
         self.assertNotIn(("start",), w.commands(m))
 
+    def test_distance_counter_that_never_moves(self):
+        m = sim.FakeTreadmill(stuck_distance=True)
+        w, m = self.gym(machine=m, workout=sim.interval_workout(True))
+        self.warm_up_and_start(w, m)
+        d0 = m.distance
+        w.run(300)
+        self.assertTrue(w.st.hasMachineDistance)
+        self.assertAlmostEqual(w.st.sessDist, m.distance - d0, delta=8)   # from the speed instead
+        self.assertAlmostEqual(w.st.sessAvgSpeed(), 12.0, delta=0.3)
+
+    def test_elevation_counter(self):
+        for kind in ("works", "stuck"):
+            m = sim.FakeTreadmill(elevation=kind)
+            w, m = self.gym(machine=m, workout=sim.interval_workout(True))
+            self.warm_up_and_start(w, m)
+            e0 = m.elev
+            w.run(600)
+            self.assertGreater(m.elev - e0, 15)
+            self.assertAlmostEqual(w.st.sessAscent, m.elev - e0, delta=1.0, msg=kind)
+
+    def test_distance_run_while_the_link_was_lost_counts(self):
+        st = L.TreadmillState()
+        st.timerOn = True
+        CLOCK.ms = 100000
+        st.onMachineDistance(500)
+        CLOCK.ms += 1000
+        st.onMachineDistance(503)
+        CLOCK.ms += 400000                       # link lost for 400 s at 12 km/h
+        st.onMachineDistance(1836)
+        self.assertAlmostEqual(st.sessDist, 1336.0)
+        self.assertAlmostEqual(st.sessTime, 395.0)
+        CLOCK.ms += 1000
+        st.onMachineDistance(9000)               # a jump no belt can make: glitch
+        self.assertAlmostEqual(st.sessDist, 1336.0)
+        CLOCK.ms += 1000
+        st.onMachineDistance(9003)
+        self.assertAlmostEqual(st.sessDist, 1339.0)
+
     def test_console_that_keeps_sending_the_last_speed(self):
         m = sim.FakeTreadmill(ghost_speed=True)
         w, m = self.gym(machine=m, workout=sim.interval_workout(True))

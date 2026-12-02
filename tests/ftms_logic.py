@@ -497,7 +497,13 @@ class TreadmillState:
         self.lapAscent = 0.0
         self.lapInclineDist = 0.0
         self._distBase = -1
+        self._distChangeMs = 0
+        self._distSeenMs = 0
+        self._distOwed = 0.0
+        self._distStuck = False
         self._elevBase = -1.0
+        self._elevOwed = 0.0
+        self._elevStuck = False
         self._elapsedLast = -1
         self._elapsedSame = 0
         self._elapsedChangeMs = 0
@@ -541,14 +547,27 @@ class TreadmillState:
 
     def onMachineDistance(self, total):
         self.hasMachineDistance = True
-        self.lastPacketMs = get_timer()
+        now = get_timer()
+        self.lastPacketMs = now
+        quiet = (now - self._distSeenMs) / 1000.0
+        self._distSeenMs = now
         if self._distBase < 0:
             self._distBase = total
+            self._distChangeMs = now
             return
         d = total - self._distBase
         self._distBase = total
-        if 0 < d < 1000 and self.timerOn:
-            self._addDistance(float(d))
+        if d == 0:
+            return
+        since = (now - self._distChangeMs) / 1000.0
+        self._distChangeMs = now
+        self._distOwed = 0.0
+        if d < 0 or d > since * 7.0 + 50.0 or not self.timerOn or self._distStuck:
+            return
+        if quiet > 6.0:
+            self.sessTime += quiet - 5.0
+            self.lapTime += quiet - 5.0
+        self._addDistance(float(d))
 
     def onMachineElevation(self, total):
         self.hasMachineElevation = True
@@ -557,7 +576,9 @@ class TreadmillState:
             return
         d = total - self._elevBase
         self._elevBase = total
-        if 0.0 < d < 100.0 and self.timerOn:
+        if d > 0.0:
+            self._elevOwed = 0.0
+        if 0.0 < d < 100.0 and self.timerOn and not self._elevStuck:
             self.sessAscent += d
             self.lapAscent += d
 
@@ -567,8 +588,15 @@ class TreadmillState:
             return
         self.sessTime += dt
         self.lapTime += dt
-        if not self.hasMachineDistance:
-            self._addDistance(self.speedKmh / 3.6 * dt)
+        step = self.speedKmh / 3.6 * dt
+        if not self.hasMachineDistance or self._distStuck:
+            self._addDistance(step)
+        else:
+            self._distOwed += step
+            if self._distOwed > 30.0:
+                self._distStuck = True
+                self._addDistance(self._distOwed)
+                self._distOwed = 0.0
 
     def _addDistance(self, d):
         self.sessDist += d
@@ -576,10 +604,18 @@ class TreadmillState:
         inc = self.incline if self.hasIncline else 0.0
         self.sessInclineDist += inc * d
         self.lapInclineDist += inc * d
-        if not self.hasMachineElevation and inc > 0.0:
-            up = d * inc / 100.0
-            self.sessAscent += up
-            self.lapAscent += up
+        if inc <= 0.0:
+            return
+        up = d * inc / 100.0
+        if self.hasMachineElevation and not self._elevStuck:
+            self._elevOwed += up
+            if self._elevOwed <= 2.0:
+                return
+            self._elevStuck = True
+            up = self._elevOwed
+            self._elevOwed = 0.0
+        self.sessAscent += up
+        self.lapAscent += up
 
     def sessAvgSpeed(self):
         return self.sessDist / self.sessTime * 3.6 if self.sessTime > 0.0 else 0.0
