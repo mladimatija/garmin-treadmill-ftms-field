@@ -179,6 +179,30 @@ class TestTargets(unittest.TestCase):
         self.assertEqual(Fmt.pace(10.0), "6:00")
         self.assertEqual(Fmt.pace(0.0), "--:--")
 
+    def test_incline_must_say_so_or_stand_alone(self):
+        inc = Targets.inclineFromText
+        self.assertAlmostEqual(inc("Easy, 80% effort, 5% incline"), 5.0)   # scans past the 80 %
+        self.assertAlmostEqual(inc("10% faster, incline 2%"), 2.0)         # the named one wins
+        self.assertAlmostEqual(inc("80% then incline 4-6%"), 5.0)
+        self.assertAlmostEqual(inc("grade: 3 %"), 3.0)
+        self.assertAlmostEqual(inc("5%incline"), 5.0)
+        self.assertAlmostEqual(inc("12 km/h, 1%. Easy"), 1.0)              # bare, nothing after it
+        self.assertAlmostEqual(inc("incline 2%-12 km/h"), 2.0)
+        self.assertIsNone(inc("Z2 keep HR under 35% HRR"))                 # a word follows
+        self.assertIsNone(inc("run at 70% of max"))
+        self.assertIsNone(inc("1% easier"))
+        self.assertIsNone(inc("HR under 35%"))                             # bare and above 15
+        self.assertAlmostEqual(inc("20% incline"), 20.0)                   # named: up to 40
+
+    def test_speed_dash_is_punctuation_unless_a_real_range(self):
+        sp = Targets.speedFromText
+        self.assertAlmostEqual(sp("Rep 2-12 km/h"), 12.0)
+        self.assertAlmostEqual(sp("4x400-16 km/h"), 16.0)
+        self.assertAlmostEqual(sp("incline 2%-12 km/h"), 12.0)
+        self.assertAlmostEqual(sp("warm up -10 km/h"), 10.0)
+        self.assertAlmostEqual(sp("8-10 km/h"), 9.0)
+        self.assertAlmostEqual(sp("6-12 km/h"), 9.0)
+
 
 class TestSessions(unittest.TestCase):
     """Whole sessions against the simulated treadmill."""
