@@ -257,21 +257,71 @@ class Targets:
             return None
         return v
 
+    INCLINE_WORDS = ["incl", "grad", "slope"]
+
     @staticmethod
     def inclineFromText(text):
         if text is None:
             return None
-        v = Targets.numberBefore(text.lower(), "%")
-        if v is not None and (v < -10.0 or v > 40.0):
-            return None
-        return v
+        chars = text.lower()
+        bare = None
+        for i in range(len(chars)):
+            if ord(chars[i]) != 37:
+                continue
+            n = Targets.numberAt(chars, i, True)
+            if n is None or n[1] < -10.0 or n[1] > 40.0:
+                continue
+            if Targets.namedIncline(chars, n[0], i + 1):
+                return n[1]
+            if bare is None and n[1] <= 15.0 and not Targets.isLetter(Targets.charAfterSpaces(chars, i + 1)):
+                bare = n[1]
+        return bare
+
+    @staticmethod
+    def namedIncline(chars, start, after):
+        while after < len(chars) and ord(chars[after]) == 32:
+            after += 1
+        e = start
+        while e > 0 and not Targets.isLetter(ord(chars[e - 1])) and not Targets.isDigit(ord(chars[e - 1])) \
+                and ord(chars[e - 1]) != 37:
+            e -= 1
+        b = e
+        while b > 0 and Targets.isLetter(ord(chars[b - 1])):
+            b -= 1
+        for w in Targets.INCLINE_WORDS:
+            if Targets.startsWith(chars, after, w) or (b < e and Targets.startsWith(chars, b, w)):
+                return True
+        return False
+
+    @staticmethod
+    def startsWith(chars, at, w):
+        if at + len(w) > len(chars):
+            return False
+        for i in range(len(w)):
+            if chars[at + i] != w[i]:
+                return False
+        return True
+
+    @staticmethod
+    def charAfterSpaces(chars, at):
+        while at < len(chars) and ord(chars[at]) == 32:
+            at += 1
+        return ord(chars[at]) if at < len(chars) else 0
+
+    @staticmethod
+    def isLetter(c):
+        return 97 <= c <= 122
 
     @staticmethod
     def numberBefore(t, unit):
         idx = t.find(unit)
         if idx < 0:
             return None
-        chars = t
+        n = Targets.numberAt(t, idx, False)
+        return n[1] if n is not None else None
+
+    @staticmethod
+    def numberAt(chars, idx, signed):
         n = Targets.numberEndingAt(chars, idx)
         if n is None:
             return None
@@ -279,10 +329,13 @@ class Targets:
         if start > 0 and ord(chars[start - 1]) == 45:
             if start > 1 and Targets.isDigit(ord(chars[start - 2])):
                 lo = Targets.numberEndingAt(chars, start - 1)
+                if lo is not None and (signed or (lo[1] <= v and lo[1] * 2.0 >= v)):
+                    return [lo[0], (lo[1] + v) / 2.0]
                 if lo is not None:
-                    return (lo[1] + v) / 2.0
-            v = -v
-        return v
+                    return [start, v]
+            if signed:
+                return [start - 1, -v]
+        return [start, v]
 
     @staticmethod
     def numberEndingAt(chars, end):

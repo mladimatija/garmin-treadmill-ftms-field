@@ -193,7 +193,7 @@ Not supported:
 | Setting | Default | What it does |
 |---|---|---|
 | Control speed and incline from the workout | On | Off = read-only, never sends a command |
-| Read "km/h" and "% incline" from step notes | On | e.g. `Treadmill 12.0 km/h, 1% incline`, `12,5 kph @ 2 %`, `7.5 mph`. A range gives its middle: `12-13 km/h` → 12.5 |
+| Read "km/h" and "% incline" from step notes | On | e.g. `Treadmill 12.0 km/h, 1% incline`, `12,5 kph @ 2 %`, `7.5 mph`. A range gives its middle: `12-13 km/h` → 12.5. See [Step notes](#step-notes) |
 | Otherwise use the middle of the pace target | On | 4:55–5:05 → 12.0, 4:28–4:34 → 13.3, 5:50–6:10 → 10.0 km/h |
 | Incline when a step gives none | 1.0 % | Only for steps that set a speed. −1 = leave the incline as it is |
 | Never set speed above | 16 km/h | Hard limit on every command |
@@ -206,6 +206,15 @@ Not supported:
 | Ignore treadmills weaker than | −90 dBm | Raise (e.g. −65) if it picks up the neighbouring treadmill |
 | Treadmill works in mph | Off | Only for consoles that report mph over FTMS |
 | Record treadmill data in the activity | On | Developer fields in the FIT file |
+
+### Step notes
+
+- Write the speed and incline **first**: `12.0 km/h, 1% incline. Threshold, relaxed shoulders`.
+  Some watches pass only about the first 50 characters of a note to the field.
+- A `%` is an incline when the note says so (`1% incline`, `grade 2%`, `incline: 3 %`), or when it
+  stands alone at 15 or less (`12 km/h, 1%`). Percentages of something else are ignored:
+  `80% effort`, `HR under 85%`, `70% of max`.
+- A dash is a range only when it reads like one: `12-13 km/h` is 12.5, `Rep 2-12 km/h` is 12.
 
 ## Using it
 
