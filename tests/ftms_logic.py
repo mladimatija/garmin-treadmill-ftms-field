@@ -1087,7 +1087,8 @@ class FtmsManager:
             self.controlRequested = False
             self.resend(isSpeed)
             retrying = True
-        elif result == Ftms.RES_FAILED and not self.resumeTried and self.st.beltRunning():
+        elif result == Ftms.RES_FAILED and not self.resumeTried and self.st.beltRunning() \
+                and not self.st.stoppedByUser:
             self.resumeTried = True
             self.ensureControl()
             self.enqueueCpFirst(bytes([0x07]))
@@ -1306,6 +1307,8 @@ class WorkoutFollower:
                 self.pendingApply = True
             return
         self.remoteStartPending = False
+        if self.st.stoppedByUser:
+            return
         if self.pendingApply:
             self.apply(now)
         self.watchForOverride(now)
