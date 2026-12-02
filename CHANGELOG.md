@@ -2,6 +2,8 @@
 
 All notable changes are documented here. The format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are SemVer. Each bullet is one line, because a version's section becomes the description of its GitHub release, where line breaks show.
 
+The GitHub releases of 1.0.0 to 1.2.2 were removed; their headings link to the source each was built from.
+
 ## [Unreleased]
 
 ## [1.3.0] - 2026-12-02
@@ -66,8 +68,8 @@ All notable changes are documented here. The format loosely follows [Keep a Chan
 
 [Unreleased]: https://github.com/mladimatija/garmin-treadmill-ftms-field/compare/v1.3.0...HEAD
 [1.3.0]: https://github.com/mladimatija/garmin-treadmill-ftms-field/releases/tag/v1.3.0
-[1.2.2]: https://github.com/mladimatija/garmin-treadmill-ftms-field/releases/tag/v1.2.2
-[1.2.1]: https://github.com/mladimatija/garmin-treadmill-ftms-field/releases/tag/v1.2.1
-[1.2.0]: https://github.com/mladimatija/garmin-treadmill-ftms-field/releases/tag/v1.2.0
-[1.1.0]: https://github.com/mladimatija/garmin-treadmill-ftms-field/releases/tag/v1.1.0
-[1.0.0]: https://github.com/mladimatija/garmin-treadmill-ftms-field/releases/tag/v1.0.0
+[1.2.2]: https://github.com/mladimatija/garmin-treadmill-ftms-field/tree/f911800
+[1.2.1]: https://github.com/mladimatija/garmin-treadmill-ftms-field/tree/9ea5e09
+[1.2.0]: https://github.com/mladimatija/garmin-treadmill-ftms-field/tree/07665a5
+[1.1.0]: https://github.com/mladimatija/garmin-treadmill-ftms-field/tree/7df59ab
+[1.0.0]: https://github.com/mladimatija/garmin-treadmill-ftms-field/tree/b7f948f
