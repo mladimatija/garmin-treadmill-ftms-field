@@ -583,6 +583,15 @@ class TestSessions(unittest.TestCase):
         w.run(15)
         self.assertTrue(w.mgr.isReady())
 
+    def test_device_that_rejects_the_pairing_is_skipped_at_once(self):
+        other = sim.FakeTreadmill(name="lock", rssi=-45, advert="none", ftms=False, name_visible=False, secure=True)
+        console = sim.FakeTreadmill(name="CTM123", rssi=-60, advert="none", name_visible=False)
+        w = sim.Watch([other, console])
+        w.run(25)
+        self.assertEqual(other.pair_attempts, 1)
+        self.assertTrue(w.mgr.isReady(), w.mgr.statusText())
+        self.assertTrue(console.connected)
+
     def test_reconnect_keeps_a_console_change(self):
         w, m = self.gym(workout=sim.interval_workout(True))
         self.warm_up_and_start(w, m)

@@ -381,7 +381,9 @@ class FakeBle:
         result.machine.pair_attempts += 1
 
         def connect():
-            if dev in self.paired and result.machine.rejects:
+            if dev in self.paired and result.machine.secure:
+                self.delegate.onConnectedStateChanged(dev, L.CONNECTION_STATE_REJECTED)
+            elif dev in self.paired and result.machine.rejects:
                 self.delegate.onConnectedStateChanged(dev, L.CONNECTION_STATE_DISCONNECTED)
             elif dev in self.paired and result.machine.connectable:
                 result.machine.connected = True
