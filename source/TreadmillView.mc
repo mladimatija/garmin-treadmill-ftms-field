@@ -84,7 +84,10 @@ class TreadmillView extends Ui.DataField {
         st.sessionReset();
     }
 
+    // A workout step ends with a lap in the activity file, but the watch reports it only here,
+    // not through onTimerLap: start a new lap for the lap fields too.
     function onWorkoutStepComplete() {
+        st.lapReset();
         follower.onStepComplete();
     }
 
