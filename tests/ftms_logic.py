@@ -147,7 +147,7 @@ class Ftms:
         if (flags & Ftms.F_MET) != 0: i += 1
         if (flags & Ftms.F_ELAPSED) != 0:
             if i + 2 > n: return got
-            st.machineElapsed = Ftms.u16(b, i)
+            st.onMachineElapsed(Ftms.u16(b, i))
             i += 2
         return got
 
@@ -510,12 +510,32 @@ class TreadmillState:
         self.lapInclineDist = 0.0
         self._distBase = -1
         self._elevBase = -1.0
+        self._elapsedLast = -1
+        self._elapsedSame = 0
+        self._elapsedChangeMs = 0
+        self._elapsedLive = False
 
     def isFresh(self):
         return self.lastPacketMs != 0 and get_timer() - self.lastPacketMs < 5000
 
     def beltRunning(self):
-        return self.isFresh() and self.hasSpeed and self.speedKmh > 0.3 and not self.safetyKey
+        return self.isFresh() and self.hasSpeed and self.speedKmh > 0.3 and not self.safetyKey \
+            and not self._elapsedStalled()
+
+    def _elapsedStalled(self):
+        return self._elapsedLive and self._elapsedSame >= 3 and get_timer() - self._elapsedChangeMs > 3000
+
+    def onMachineElapsed(self, v):
+        if self._elapsedLast >= 0 and v != self._elapsedLast:
+            if self._elapsedStalled():
+                self.stoppedByUser = False
+                self.safetyKey = False
+            self._elapsedLive = True
+            self._elapsedSame = 0
+            self._elapsedChangeMs = get_timer()
+        elif self._elapsedSame < 3:
+            self._elapsedSame += 1
+        self._elapsedLast = v
 
     def setSpeed(self, v):
         gap = self.lastPacketMs != 0 and get_timer() - self.lastPacketMs > 5000
